@@ -1,0 +1,53 @@
+# ---------------------------------------------------------------------------
+# test suite artifacts
+#
+# note: test/third_party/eigen is a vendored Eigen subset and IS tracked
+# ---------------------------------------------------------------------------
+test/build/
+test/coverage/
+
+# gcov / gcovr output
+*.gcno
+*.gcda
+*.gcov
+
+# ---------------------------------------------------------------------------
+# build output
+#
+# note: the pre-compiled MATLAB modules in build/ are tracked on purpose,
+# so no *.mex* pattern here
+# ---------------------------------------------------------------------------
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dll
+*.dylib
+*.exe
+*.out
+
+# ---------------------------------------------------------------------------
+# local copies of the reference papers (they are cited by DOI in readme.md)
+# ---------------------------------------------------------------------------
+doc/*.pdf
+
+# ---------------------------------------------------------------------------
+# editor, OS and crash leftovers
+# ---------------------------------------------------------------------------
+*~
+*.swp
+*.swo
+*.bak
+*.orig
+*.asv
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.stackdump
+
+# no bare "core" pattern here: git matches ignore rules case insensitively on
+# Windows/macOS, so it would swallow Eigen/Core and all of Eigen/src/Core
+core.[0-9]*

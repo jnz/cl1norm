@@ -116,7 +116,10 @@ void cl1_c_double(const int *k, const int *l, const int *m,
 
 #ifdef __cplusplus
 
-#include <Eigen/Dense>
+/* Only the Core module is required: this interface uses plain dense
+   matrices, no decompositions. Include <Eigen/Dense> in your own code if
+   you need the solver modules as well. */
+#include <Eigen/Core>
 
 typedef enum cl1_result_enum
 {

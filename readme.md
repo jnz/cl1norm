@@ -7,6 +7,22 @@ Based on the extremely well done and valuable work of Barrodale and Roberts:
     Algorithm 552:
     Solution of the Constrained L1 Linear Approximation Problem [F4].
     ACM Trans. Math. Softw. 6, 2 (June 1980), 231-235.
+    https://doi.org/10.1145/355887.355896
+
+The algorithm implemented by that FORTRAN code is derived in:
+
+    I. Barrodale and F. D. K. Roberts. 1978.
+    An Efficient Algorithm for Discrete l1 Linear Approximation
+    with Linear Constraints.
+    SIAM J. Numer. Anal. 15, 3 (June 1978), 603-611.
+    https://doi.org/10.1137/0715040
+
+and goes back to the unconstrained version in:
+
+    I. Barrodale and F. D. K. Roberts. 1973.
+    An Improved Algorithm for Discrete l1 Linear Approximation.
+    SIAM J. Numer. Anal. 10, 5 (October 1973), 839-848.
+    https://doi.org/10.1137/0710069
 
 This module, written in C (with a C++ wrapper), is compiled to a MATLAB
 .mex module `cl1norm` to solve linear programming problems in the following
@@ -89,11 +105,30 @@ Details on the cl1norm(...) MATLAB command
     simplexinfo(2): Minimum sum of absolute values of the residuals.
     simplexinfo(3): Number of simplex iterations.
 
+Tests
+-----
+
+A unit test suite with a gcov code coverage report is in the `test/` folder:
+
+    cd test
+    make              # build and run all tests
+    make coverage     # same, plus a coverage report in test/coverage/
+
+The tests cover the C interface, the Eigen C++ interface and the constrained
+and unconstrained L1 problem. Small problems are cross checked against an
+independent brute force L1 solver, larger ones are verified for feasibility
+and optimality. See `test/README.md` for details.
+
+No setup is needed: a trimmed Eigen header subset is vendored in
+`test/third_party/eigen`, so the tests build offline. Use your own Eigen with
+`make EIGEN_DIR=/usr/include/eigen3`.
+
 C++ environment
 ---------------
 
 The function can be used in a C++ program with the Eigen math library
-(link: https://eigen.tuxfamily.org/).
+(link: https://eigen.tuxfamily.org/). Only the `Eigen/Core` module is
+required, `cl1norm.h` does not pull in any decomposition module.
 
 For `Eigen::Matrix<double>` the following function can be used:
 
