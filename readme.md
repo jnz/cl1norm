@@ -1,6 +1,8 @@
 CL1NORM: Simplex L1 Solver Function
 -----------------------------------
 
+[![tests](https://github.com/jnz/cl1norm/actions/workflows/tests.yml/badge.svg)](https://github.com/jnz/cl1norm/actions/workflows/tests.yml)
+
 Based on the extremely well done and valuable work of Barrodale and Roberts:
 
     I. Barrodale and F. D. K. Roberts. 1980.

@@ -30,7 +30,9 @@ Running
     make clean
 
 `make` exits with a non zero status if a test fails, so it can be dropped
-into CI as is. A single test (or a group) can be selected by name:
+into CI as is -- `.github/workflows/tests.yml` does exactly that and runs the
+suite on Linux (gcc and clang), macOS and Windows/MinGW, plus an ASan/UBSan
+job and a coverage job that fails below 90% line / 80% branch coverage. A single test (or a group) can be selected by name:
 
     ./build/cl1norm_test c_kode1      # runs every test whose name contains this
 

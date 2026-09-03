@@ -11,6 +11,8 @@
 # works offline and needs no downloads. Point it somewhere else with
 #   make EIGEN_DIR=/usr/include/eigen3
 #
+# Useful overrides: CXX, CXXFLAGS, EIGEN_DIR, GCOVR_EXTRA (coverage thresholds)
+#
 # The Makefile needs a POSIX shell (on Windows: Git Bash / MSYS2), g++ and,
 # for the coverage report, gcov and gcovr (pip install gcovr).
 # ---------------------------------------------------------------------------
@@ -134,6 +136,10 @@ coverage: $(COV_BIN)
 	          --txt-metric branch --txt $(COV_DIR)/coverage-branches.txt
 	@echo
 	@cat $(COV_DIR)/coverage.txt
+	@# GCOVR_EXTRA is the hook for CI thresholds, e.g.
+	@#   make coverage GCOVR_EXTRA="--fail-under-line 90 --fail-under-branch 80"
+	@# it runs last so that every report is written even when it fails
+	@test -z '$(GCOVR_EXTRA)' || $(GCOVR) $(GCOVR_FLAGS) $(GCOVR_EXTRA)
 	@echo
 	@echo "line coverage report:   $(COV_DIR)/coverage.txt"
 	@echo "branch coverage report: $(COV_DIR)/coverage-branches.txt"

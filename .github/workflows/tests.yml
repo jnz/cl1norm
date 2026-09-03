@@ -1,0 +1,114 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# a new push to the same branch supersedes a still running check
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # -------------------------------------------------------------------------
+  # The suite on every platform the project claims to support. Eigen is
+  # vendored, so no job needs network access or a package install.
+  # -------------------------------------------------------------------------
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-gcc
+            os: ubuntu-latest
+            cxx: g++
+          - name: linux-clang
+            os: ubuntu-latest
+            cxx: clang++
+          - name: macos-clang
+            os: macos-latest
+            cxx: clang++
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compiler version
+        run: ${{ matrix.cxx }} --version
+
+      - name: Build and run tests
+        run: make -C test CXX=${{ matrix.cxx }}
+
+  # -------------------------------------------------------------------------
+  # Windows via MSYS2/MinGW, which is how the project is built for the
+  # MATLAB mex module.
+  # -------------------------------------------------------------------------
+  test-windows:
+    name: windows-mingw
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: >-
+            make
+            mingw-w64-x86_64-gcc
+
+      - name: Build and run tests
+        run: make -C test
+
+  # -------------------------------------------------------------------------
+  # ASan/UBSan. This is the check that cannot run on the maintainer's MinGW
+  # box (no libasan/libubsan there), so CI is the only place it happens.
+  # It is the most valuable guard when the index arithmetic of the translated
+  # FORTRAN code gets reworked.
+  # -------------------------------------------------------------------------
+  sanitizers:
+    name: asan-ubsan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and run under ASan/UBSan
+        run: make -C test sanitize
+        env:
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+          ASAN_OPTIONS: detect_leaks=1
+
+  # -------------------------------------------------------------------------
+  # Coverage report, published as a build artifact. The thresholds are set
+  # below the current numbers (96% line / 85% branch) so that they catch a
+  # real regression, e.g. deleted tests, without failing on noise.
+  # -------------------------------------------------------------------------
+  coverage:
+    name: coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install gcovr
+        run: pipx install gcovr
+
+      - name: Build instrumented, run, generate report
+        run: |
+          make -C test coverage \
+            GCOVR_EXTRA="--fail-under-line 90 --fail-under-branch 80"
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: test/coverage/
+          if-no-files-found: error
