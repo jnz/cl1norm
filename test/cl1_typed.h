@@ -36,9 +36,9 @@ struct Cl1Solver<double>
         return cl1_double(A, B, X, C, D, E, F, tolerance, maxiter, residuals);
     }
 
-    static void cl1_c(const int *k, const int *l, const int *m, const int *n,
-                      const int *klmd, const int *klm2d, const int *nklmd,
-                      const int *n2d, double *q, int *kode, const double *toler,
+    static void cl1_c(int k, int l, int m, int n,
+                      int klmd, int klm2d, int nklmd, int n2d,
+                      double *q, int *kode, double toler,
                       int *iter, double *x, double *res, double *error,
                       double *cu, int *iu, int *s)
     {
@@ -68,9 +68,9 @@ struct Cl1Solver<float>
         return cl1_float(A, B, X, C, D, E, F, tolerance, maxiter, residuals);
     }
 
-    static void cl1_c(const int *k, const int *l, const int *m, const int *n,
-                      const int *klmd, const int *klm2d, const int *nklmd,
-                      const int *n2d, float *q, int *kode, const float *toler,
+    static void cl1_c(int k, int l, int m, int n,
+                      int klmd, int klm2d, int nklmd, int n2d,
+                      float *q, int *kode, float toler,
                       int *iter, float *x, float *res, float *error,
                       float *cu, int *iu, int *s)
     {

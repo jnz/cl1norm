@@ -28,9 +28,10 @@ test/coverage/
 *.out
 
 # ---------------------------------------------------------------------------
-# local copies of the reference papers (they are cited by DOI in readme.md)
+# local copies of the reference papers and code
 # ---------------------------------------------------------------------------
 doc/*.pdf
+552
 
 # ---------------------------------------------------------------------------
 # editor, OS and crash leftovers

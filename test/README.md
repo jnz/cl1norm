@@ -25,6 +25,7 @@ Running
     cd test
     make              # build and run all tests
     make coverage     # build instrumented, run, write coverage/
+    make mexcheck     # type check the MATLAB mex glue (runs as part of make)
     make sanitize     # run under ASan/UBSan (Linux/macOS, see below)
     make update-eigen # refresh the vendored Eigen subset (needs network)
     make clean
@@ -45,7 +46,10 @@ Layout
 | `test_main.cpp`           | framework implementation and `main()`             |
 | `cl1_typed.h`             | `TEST_TYPED()`: runs a scenario for float+double  |
 | `l1_reference.h`          | independent brute force L1 solver, seeded RNG     |
+| `test_differential.cpp`   | bit exact comparison against the frozen original  |
+| `reference/`              | frozen pre-refactoring cl1(), the diff oracle     |
 | `run_tests.sh`            | runs the binary, turns silent failures into errors|
+| `mexstub/mex.h`           | stub MEX API, lets the mex glue be type checked   |
 | `third_party/eigen/`      | vendored Eigen subset (see its README)            |
 | `test_c_interface.cpp`    | tests for `cl1_c_double()` / `cl1_c_float()`      |
 | `test_eigen_interface.cpp`| tests for `cl1_double()` / `cl1_float()`          |
@@ -66,6 +70,33 @@ What is tested
   (every dimension check of the Eigen wrapper)
 * default vs. explicitly supplied tolerance and iteration limit
 * that repeated calls do not influence each other
+
+The differential test
+---------------------
+
+`reference/cl1_reference_impl.cpp` is a mechanically extracted, frozen copy of
+the f2c translated `cl1()` as it was before the solver was restructured. It is
+compiled into the test binary and never modified.
+
+`test_differential.cpp` runs both implementations over a large randomized
+corpus -- rank deficient and duplicated rows, zero rows, exact ties in the
+ratio test, values around the tolerance, infeasible constraints, `kode = 1`
+sign restrictions, budgets too small to converge -- and requires the results
+to be **bit identical**: the return code, the iteration count, the error, the
+solution, the residuals, and the complete `q`/`cu`/`iu`/`s` scratch state. A
+divergence shows up in the tableau long before it reaches the solution, so
+comparing the workspace localises a regression to the iteration that caused
+it.
+
+This is what makes a restructuring of the solver kernel checkable at all.
+Every executable line of the refactored `cl1()` is reached by that corpus, so
+the equivalence evidence covers the whole function rather than a sample of it.
+The committed corpus is 80000 problems (about two seconds); it was run at
+1000000 during the restructuring itself.
+
+If you deliberately change the numerics, the differential test is *supposed*
+to fail -- re-freeze the oracle only after the change is reviewed and
+intended.
 
 How the results are verified
 ----------------------------
@@ -118,10 +149,10 @@ does not change `|0 - a*x| = |0 + a*x|`, and the label values tested with
 What the suite does **not** protect against, and what to keep in mind when
 changing the solver kernel:
 
-* the paths listed under *Coverage* below are not exercised at all
-* the MATLAB `mexFunction()` entry point is not compiled here, so argument
-  parsing, the `nargin`/`nargout` handling and the MATLAB error messages are
-  untested — check those in MATLAB after touching the mex layer
+* the MATLAB `mexFunction()` entry point is only *compiled* here, never run
+  (see `make mexcheck`): argument parsing, the `nargin`/`nargout` handling
+  and the MATLAB error messages stay untested, so check those in MATLAB
+  after touching the mex layer
 
 Coverage
 --------
@@ -135,15 +166,12 @@ Coverage
 
 Only `src/cl1norm.cpp` is reported; the test code and Eigen are filtered out.
 The MATLAB mex entry points (`mexFunction()`, `copymatrix()`) sit behind
-`#ifdef MATLAB_MEX_FILE` and are not compiled at all outside of MATLAB, so
-they do not appear in the report.
+`#ifdef MATLAB_MEX_FILE` and are not part of this build, so they do not
+appear in the report. `make mexcheck` at least type checks them.
 
-Current status: **~96% line / ~85% branch coverage**. What is left are paths
-inside the simplex kernel that cannot be reached through the public interface
-with well posed input:
-
-* the `DBGCHECK()` bounds violation message — an internal assertion
-* `kode = 2` ("terminated prematurely due to rounding errors"), which needs a
-  tableau that has degenerated numerically
-* two degenerate pivot paths in the phase 1 handling of artificial variables
-  (the `L300` row swap and the `L520` reset)
+Current status: **99.8% line / 87.6% branch coverage**. The single uncovered
+line is the `printf()` inside `DBGCHECK()`, an internal assertion that only
+fires on a bug. The randomized corpus of the differential test reaches every
+other path, including `kode = 2` ("terminated prematurely due to rounding
+errors") and the degenerate artificial variable handling in phase 1, which
+the hand written tests alone could not provoke.

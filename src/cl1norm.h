@@ -7,7 +7,18 @@
  *
  */
 
-/* THIS FUNCTION USES A MODIFICATION OF THE SIMPLEX
+/* The parameter names and semantics are those of the published Algorithm 552.
+   The FORTRAN passes everything by reference and the f2c translation turned
+   each argument into a pointer; here only the parameters that are actually
+   written back are pointers, so the signature itself says what is in and what
+   is out:
+
+     in     K, L, M, N, KLMD, KLM2D, NKLMD, N2D, TOLER
+     in/out KODE, ITER, Q, X, RES   (X and RES are inputs only when KODE=1)
+     out    ERROR
+     work   CU, IU, S
+
+   THIS FUNCTION USES A MODIFICATION OF THE SIMPLEX
    METHOD OF LINEAR PROGRAMMING TO CALCULATE AN L1 SOLUTION
    TO A K BY N SYSTEM OF LINEAR EQUATIONS
                AX=B
@@ -98,16 +109,14 @@ extern "C" {
 
 /* Be aware that the float (32-bit) version ideally needs a well
    conditioned A matrix. If in doubt, use the double version. */
-void cl1_c_float(const int *k, const int *l, const int *m,
-                 const int *n, const int *klmd, const int *klm2d,
-                 const int *nklmd, const int *n2d, float *q,
-                 int *kode, const float *toler, int *iter, float *x,
+void cl1_c_float(int k, int l, int m, int n,
+                 int klmd, int klm2d, int nklmd, int n2d, float *q,
+                 int *kode, float toler, int *iter, float *x,
                  float *res, float *error, float *cu, int *iu, int *s);
 
-void cl1_c_double(const int *k, const int *l, const int *m,
-                  const int *n, const int *klmd, const int *klm2d,
-                  const int *nklmd, const int *n2d, double *q,
-                  int *kode, const double *toler, int *iter, double *x,
+void cl1_c_double(int k, int l, int m, int n,
+                  int klmd, int klm2d, int nklmd, int n2d, double *q,
+                  int *kode, double toler, int *iter, double *x,
                   double *res, double *error, double *cu, int *iu, int *s);
 
 #ifdef __cplusplus

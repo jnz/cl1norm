@@ -39,7 +39,7 @@ else
 EXE :=
 endif
 
-TEST_SRC := test_main.cpp test_c_interface.cpp test_eigen_interface.cpp
+TEST_SRC := test_main.cpp test_c_interface.cpp test_eigen_interface.cpp test_differential.cpp reference/cl1_reference_impl.cpp
 LIB_SRC  := $(SRC_DIR)/cl1norm.cpp
 ALL_SRC  := $(TEST_SRC) $(LIB_SRC)
 
@@ -65,12 +65,12 @@ EIGEN_SRCDIRS := Cholesky Core Householder Jacobi LU QR misc plugins
 GCOVR_FLAGS := --root .. --filter '.*src/cl1norm\.cpp$$' \
                --gcov-executable "$(GCOV)" $(BUILD_DIR)/cov
 
-.PHONY: all test coverage coverage-gcov sanitize update-eigen clean help
+.PHONY: all test mexcheck coverage coverage-gcov sanitize update-eigen clean help
 
 all: test
 
 help:
-	@echo "targets: test, coverage, coverage-gcov, sanitize, update-eigen, clean"
+	@echo "targets: test, mexcheck, coverage, coverage-gcov, sanitize, update-eigen, clean"
 
 # ---------------------------------------------------------------------------
 # Eigen
@@ -108,11 +108,32 @@ update-eigen:
 # plain test build
 # ---------------------------------------------------------------------------
 
-test: $(TEST_BIN)
+test: mexcheck $(TEST_BIN)
 	@echo
 	@sh ./run_tests.sh $(TEST_BIN) $(BUILD_DIR)/test.log
 
-$(TEST_BIN): $(ALL_SRC) test_framework.h l1_reference.h $(SRC_DIR)/cl1norm.h | $(EIGEN_STAMP)
+# ---------------------------------------------------------------------------
+# MATLAB mex glue
+#
+# The mexFunction() half of cl1norm.cpp sits behind #ifdef MATLAB_MEX_FILE and
+# is never part of the normal test build, so a change to the internal cl1()
+# signature can break it without anything noticing until someone runs `mex` in
+# MATLAB. mexstub/mex.h declares just enough of the MEX API to type check that
+# half here, with no MATLAB installed.
+#
+# Both configurations are checked: mex -O defines NDEBUG, which compiles the
+# DBGCHECK() bounds check away and changes which parameters are still used.
+# ---------------------------------------------------------------------------
+
+MEXFLAGS := -fsyntax-only -DMATLAB_MEX_FILE -Imexstub -I$(SRC_DIR)
+
+mexcheck:
+	@echo "--- type checking the MATLAB mex glue ---"
+	@$(CXX) $(CXXFLAGS) $(MEXFLAGS) $(LIB_SRC)
+	@$(CXX) $(CXXFLAGS) $(MEXFLAGS) -DNDEBUG $(LIB_SRC)
+	@echo "mex glue compiles, with and without NDEBUG"
+
+$(TEST_BIN): $(ALL_SRC) test_framework.h l1_reference.h cl1_typed.h reference/cl1_reference.h $(SRC_DIR)/cl1norm.h | $(EIGEN_STAMP)
 	@mkdir -p $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) -o $@ $(ALL_SRC)
 
@@ -145,7 +166,7 @@ coverage: $(COV_BIN)
 	@echo "branch coverage report: $(COV_DIR)/coverage-branches.txt"
 	@echo "HTML report:            $(COV_DIR)/index.html"
 
-$(COV_BIN): $(ALL_SRC) test_framework.h l1_reference.h $(SRC_DIR)/cl1norm.h | $(EIGEN_STAMP)
+$(COV_BIN): $(ALL_SRC) test_framework.h l1_reference.h cl1_typed.h reference/cl1_reference.h $(SRC_DIR)/cl1norm.h | $(EIGEN_STAMP)
 	@mkdir -p $(BUILD_DIR)/cov
 	$(CXX) $(CXXFLAGS) $(COV_CXXFLAGS) $(CPPFLAGS) \
 	       -o $@ $(ALL_SRC) $(COV_LDFLAGS)

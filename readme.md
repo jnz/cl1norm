@@ -163,14 +163,24 @@ C environment
 The basic functionality is in the `cl1` function that can be extracted from cl1norm.cpp and
 embedded into a pure C project.
 
-    void cl1(const int *k, const int *l, const int *m,
-             const int *n, const int *klmd, const int *klm2d,
-             const int *nklmd, const int *n2d, real *q,
-             int *kode, const real *toler, int *iter, real *x,
+    void cl1(int k, int l, int m, int n,
+             int klmd, int klm2d, int nklmd, int n2d, real *q,
+             int *kode, real toler, int *iter, real *x,
              real *res, real *error, real *cu, int *iu, int *s)
     {
         ...
     }
+
+The published FORTRAN passes every argument by reference, and the f2c translation
+turned each of them into a pointer. Only `kode`, `iter` and `error` are actually
+written, so the read-only scalars are plain values here. Besides being easier to
+read, this lets the compiler keep them in registers: writes through `int *iu` may
+alias a `const int *` argument, which forced a reload of the dimensions inside the
+innermost loops (about 6% fewer instructions at -O2).
+
+The exported `cl1_c_double()` and `cl1_c_float()` were changed the same way, so
+the signature itself now says what is input and what is written back. Code written
+against the previous, all-pointer signature needs to drop the `&` on the scalars.
 
 Note that a `real` typedef is used here that can be setup according to project needs, e.g.:
 

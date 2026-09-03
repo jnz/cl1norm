@@ -79,8 +79,8 @@ struct Cl1RawProblem
            actually used on exit */
         const int budget = iter;
 
-        Cl1Solver<T>::cl1_c(&k, &l, &m, &n, &klmd, &klm2d, &nklmd, &n2d,
-                            &q[0], &kode, &toler, &iter, &x[0], &res[0],
+        Cl1Solver<T>::cl1_c(k, l, m, n, klmd, klm2d, nklmd, n2d,
+                            &q[0], &kode, toler, &iter, &x[0], &res[0],
                             &error, &cu[0], &iu[0], &s[0]);
 
         /* checked in every scenario, not just in the ones that run out of
@@ -555,4 +555,104 @@ TEST_TYPED(c_kode1_larger_restricted_problem)
         sum += fabs((double)p.res[i]);
     }
     CHECK_NEAR(p.error, sum, 1000.0 * TYPED_TOL);
+}
+
+/* ------------------------------------------------------------------------ */
+/* published reference case                                                  */
+/* ------------------------------------------------------------------------ */
+
+/**
+ * Example 2 of the original publication:
+ *
+ *   I. Barrodale and F. D. K. Roberts, Algorithm 552, ACM TOMS 6, 2 (1980),
+ *   page 233, https://doi.org/10.1145/355887.355896
+ *
+ * The authors devised it "to demonstrate the ability of our algorithm to
+ * handle rank deficient problems": the 8x5 matrix A has rank 3 and the 3x5
+ * matrix C has rank 2, "which causes one artificial vector to remain in the
+ * basis at the end of phase 1".
+ *
+ * Their published result is ERROR = 26.148 in 3 iterations. This is the only
+ * check in the suite whose expected value comes from the authors rather than
+ * from our own reference solver, so it validates the whole chain: the
+ * original FORTRAN, the f2c translation, and the restructured C code.
+ */
+TEST_TYPED(c_paper_example2_rank_deficient)
+{
+    const int k = 8;
+    const int l = 3;
+    const int m = 2;
+    const int n = 5;
+
+    Cl1RawProblem<T> p(k, l, m, n);
+
+    static const double A[8][5] = {
+        { 2, 0, 1,  3,  1 },
+        { 7, 4, 4, 15,  7 },
+        { 9, 4, 7, 20,  6 },
+        { 2, 2, 1,  5,  3 },
+        { 9, 3, 2, 14, 10 },
+        { 4, 5, 0,  9,  9 },
+        { 4, 4, 9, 17, -1 },
+        { 1, 6, 2,  9,  5 }
+    };
+    static const double b[8] = { 7, 4, 7, 4, 0, 4, 9, 6 };
+
+    static const double C[3][5] = {
+        { 0, 4,  5,  9, -1 },
+        { 3, 2,  7, 12, -2 },
+        { 3, 6, 12, 21, -3 }
+    };
+    static const double d[3] = { 5, 1, 6 };
+
+    static const double E[2][5] = {
+        { 0, 3, 6,  9, -3 },
+        { 6, 2, 4, 12,  4 }
+    };
+    static const double f[2] = { 5, 6 };
+
+    int i;
+
+    for (i = 0; i < k; i++)
+    {
+        p.set_row(i, A[i], b[i]);
+    }
+    for (i = 0; i < l; i++)
+    {
+        p.set_row(k + i, C[i], d[i]);
+    }
+    for (i = 0; i < m; i++)
+    {
+        p.set_row(k + l + i, E[i], f[i]);
+    }
+
+    p.solve();
+
+    REQUIRE_EQ_INT(p.kode, CL1_OPT_SOL_FOUND);
+
+    /* the published value, given to five significant digits */
+    CHECK_NEAR(p.error, 26.148, 5e-3);
+    CHECK_EQ_INT(p.iter, 3);
+
+    /* and the solution really is feasible */
+    for (i = 0; i < l; i++)
+    {
+        double cx = 0.0;
+        int j;
+        for (j = 0; j < n; j++)
+        {
+            cx += C[i][j] * (double)p.x[j];
+        }
+        CHECK_NEAR(cx, d[i], 1000.0 * TYPED_TOL);
+    }
+    for (i = 0; i < m; i++)
+    {
+        double ex = 0.0;
+        int j;
+        for (j = 0; j < n; j++)
+        {
+            ex += E[i][j] * (double)p.x[j];
+        }
+        CHECK_LE(ex, f[i], 1000.0 * TYPED_TOL);
+    }
 }
