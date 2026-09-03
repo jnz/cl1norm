@@ -75,9 +75,27 @@ struct Cl1RawProblem
 
     void solve(void)
     {
+        /* iter is in/out: an upper bound on entry, the number of iterations
+           actually used on exit */
+        const int budget = iter;
+
         Cl1Solver<T>::cl1_c(&k, &l, &m, &n, &klmd, &klm2d, &nklmd, &n2d,
                             &q[0], &kode, &toler, &iter, &x[0], &res[0],
                             &error, &cu[0], &iu[0], &s[0]);
+
+        /* checked in every scenario, not just in the ones that run out of
+           iterations: overrunning the budget is a contract violation even
+           when the returned solution happens to be correct */
+        if (iter > budget)
+        {
+            test_fail(__FILE__, __LINE__,
+                      "iteration budget exceeded: allowed %i, used %i",
+                      budget, iter);
+        }
+        if (iter < 0)
+        {
+            test_fail(__FILE__, __LINE__, "negative iteration count %i", iter);
+        }
     }
 };
 

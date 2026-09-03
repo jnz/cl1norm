@@ -25,6 +25,7 @@ Running
     cd test
     make              # build and run all tests
     make coverage     # build instrumented, run, write coverage/
+    make sanitize     # run under ASan/UBSan (Linux/macOS, see below)
     make update-eigen # refresh the vendored Eigen subset (needs network)
     make clean
 
@@ -42,6 +43,7 @@ Layout
 | `test_main.cpp`           | framework implementation and `main()`             |
 | `cl1_typed.h`             | `TEST_TYPED()`: runs a scenario for float+double  |
 | `l1_reference.h`          | independent brute force L1 solver, seeded RNG     |
+| `run_tests.sh`            | runs the binary, turns silent failures into errors|
 | `third_party/eigen/`      | vendored Eigen subset (see its README)            |
 | `test_c_interface.cpp`    | tests for `cl1_c_double()` / `cl1_c_float()`      |
 | `test_eigen_interface.cpp`| tests for `cl1_double()` / `cl1_float()`          |
@@ -79,6 +81,45 @@ is equivalent to global optimality.
 
 All randomized tests use the seeded xorshift generator in `l1_reference.h`,
 so a failure is always reproducible.
+
+Using it as a regression suite
+------------------------------
+
+The suite is built to survive a restructuring of `cl1norm.cpp` without
+needing to be rewritten:
+
+* **Results are checked against an independent oracle, not against golden
+  values** taken from the current implementation. A refactoring is free to
+  pivot in a different order and return a different (equally optimal) vertex.
+* **Where an L1 optimum is not unique, only the objective is asserted**, never
+  the individual `x` values. Specific `x` values are pinned only where the
+  problem has a provably unique solution (square regular systems, a median,
+  an interpolating fit).
+* **No test asserts an iteration count** or any other internal bookkeeping.
+* `run_tests.sh` fails the build if `DBGCHECK()` reports an out of bounds
+  matrix access. Outside of MATLAB that check can only *print* and then
+  performs the access anyway, so without this the suite would report success
+  while stepping outside the `q` matrix — the most likely consequence of
+  reworking the 1-based `MAT()` index arithmetic.
+* `make sanitize` adds ASan/UBSan on top. It needs `libasan`/`libubsan`, so
+  it works with GCC or clang on Linux and macOS; the MinGW toolchain on
+  Windows does not ship those runtimes.
+
+This was measured, not assumed: ten plausible refactoring slips were injected
+into `cl1norm.cpp` (off-by-one loop bounds, flipped comparison operators, a
+lost sign, a changed tie-break) and the suite was run against each. Every
+mutant that changes observable behaviour is caught. The ones that survive are
+equivalent mutants — for example negating a row whose right hand side is zero
+does not change `|0 - a*x| = |0 + a*x|`, and the label values tested with
+`ii > 0` are initialised to `1..n` and `n+i`, so they are never zero.
+
+What the suite does **not** protect against, and what to keep in mind when
+changing the solver kernel:
+
+* the paths listed under *Coverage* below are not exercised at all
+* the MATLAB `mexFunction()` entry point is not compiled here, so argument
+  parsing, the `nargin`/`nargout` handling and the MATLAB error messages are
+  untested — check those in MATLAB after touching the mex layer
 
 Coverage
 --------

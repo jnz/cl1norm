@@ -63,12 +63,12 @@ EIGEN_SRCDIRS := Cholesky Core Householder Jacobi LU QR misc plugins
 GCOVR_FLAGS := --root .. --filter '.*src/cl1norm\.cpp$$' \
                --gcov-executable "$(GCOV)" $(BUILD_DIR)/cov
 
-.PHONY: all test coverage coverage-gcov update-eigen clean help
+.PHONY: all test coverage coverage-gcov sanitize update-eigen clean help
 
 all: test
 
 help:
-	@echo "targets: test, coverage, coverage-gcov, update-eigen, clean"
+	@echo "targets: test, coverage, coverage-gcov, sanitize, update-eigen, clean"
 
 # ---------------------------------------------------------------------------
 # Eigen
@@ -108,7 +108,7 @@ update-eigen:
 
 test: $(TEST_BIN)
 	@echo
-	@$(TEST_BIN)
+	@sh ./run_tests.sh $(TEST_BIN) $(BUILD_DIR)/test.log
 
 $(TEST_BIN): $(ALL_SRC) test_framework.h l1_reference.h $(SRC_DIR)/cl1norm.h | $(EIGEN_STAMP)
 	@mkdir -p $(BUILD_DIR)
@@ -121,7 +121,7 @@ $(TEST_BIN): $(ALL_SRC) test_framework.h l1_reference.h $(SRC_DIR)/cl1norm.h | $
 coverage: $(COV_BIN)
 	@echo
 	@rm -f $(BUILD_DIR)/cov/*.gcda
-	@$(COV_BIN)
+	@sh ./run_tests.sh $(COV_BIN) $(BUILD_DIR)/cov/test.log
 	@echo
 	@echo "--- generating coverage report ---"
 	@mkdir -p $(COV_DIR)
@@ -154,6 +154,21 @@ coverage-gcov: $(COV_BIN)
 	@mv cl1norm.cpp.gcov $(COV_DIR)/
 	@rm -f *.gcov
 	@echo "annotated source: $(COV_DIR)/cl1norm.cpp.gcov"
+
+# ---------------------------------------------------------------------------
+# address / undefined behaviour sanitizers
+#
+# The most valuable extra check when restructuring the index arithmetic of the
+# translated FORTRAN code. Needs libasan/libubsan, i.e. GCC or clang on Linux
+# or macOS -- the MinGW toolchain on Windows does not ship them.
+# ---------------------------------------------------------------------------
+
+SAN_FLAGS := -fsanitize=address,undefined -fno-omit-frame-pointer
+
+sanitize: | $(EIGEN_STAMP)
+	@mkdir -p $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) $(SAN_FLAGS) $(CPPFLAGS) 	       -o $(BUILD_DIR)/cl1norm_test_san$(EXE) $(ALL_SRC) $(SAN_FLAGS)
+	@sh ./run_tests.sh $(BUILD_DIR)/cl1norm_test_san$(EXE) $(BUILD_DIR)/san.log
 
 clean:
 	rm -rf $(BUILD_DIR) $(COV_DIR)
