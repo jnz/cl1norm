@@ -482,11 +482,10 @@ int main(void)
     static double work[CL1_WORK_LEN(K, 0, 0, N)];
     static int    iwork[CL1_IWORK_LEN(K, 0, 0, N)];
     double x[N], res[K], error;
-    int iter;
 
     cl1_result_t r = cl1_solve_double(K, 0, 0, N, &A[0][0], b,
                                       NULL, NULL, NULL, NULL, CL1_ROW_MAJOR,
-                                      0, 0, x, res, &error, &iter,
+                                      0, 0, x, res, &error, NULL,
                                       work, CL1_WORK_LEN(K, 0, 0, N),
                                       iwork, CL1_IWORK_LEN(K, 0, 0, N));
     if (r != CL1_OPT_SOL_FOUND)
@@ -494,8 +493,7 @@ int main(void)
         printf("cl1_solve_double failed: %d\n", (int)r);
         return 1;
     }
-    printf("x = [%g, %g], sum |res| = %g, %d iterations\n",
-           x[0], x[1], error, iter);
+    printf("x = [%g, %g], sum |res| = %g\n", x[0], x[1], error);
     printf("residual of the outlier: %g\n", res[4]);
     return 0;
 }
@@ -503,7 +501,7 @@ int main(void)
 
 ```
 $ cc -std=c99 -O2 -Isrc examples/example.c src/cl1norm.c -o example && ./example
-x = [1, 0.5], sum |res| = 6, 4 iterations
+x = [1, 0.5], sum |res| = 6
 residual of the outlier: 6
 ```
 
