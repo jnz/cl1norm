@@ -43,7 +43,9 @@ jobs:
             os: ubuntu-22.04
             ext: mexa64
           - name: windows
-            os: windows-latest  # MSVC from the preinstalled Visual Studio
+            # Visual Studio 2022: windows-latest has Visual Studio 2026 since
+            # June 2026, which R2023b's mex does not detect as a compiler
+            os: windows-2022
             ext: mexw64
           - name: macos
             os: macos-latest    # Apple silicon
