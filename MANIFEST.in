@@ -1,0 +1,4 @@
+# sdist contents beyond what setuptools picks up by itself (the extension's
+# .c sources, pyproject.toml, setup.py, the readme and the license)
+include src/cl1norm.h src/cl1norm_impl.inc
+recursive-include python/tests *.py

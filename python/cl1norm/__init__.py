@@ -1,0 +1,184 @@
+"""cl1norm: constrained L1 (least absolute deviations) solver.
+
+Solves ``A @ x = b`` in the L1 sense, i.e. finds the ``x`` that minimizes
+``sum(abs(b - A @ x))``, optionally subject to ``C @ x = d`` and
+``E @ x <= f``. Robust against outliers in ``b``.
+
+The solver is the Barrodale-Roberts simplex method (ACM Algorithm 552) in C,
+see https://github.com/jnz/cl1norm.
+
+    >>> import numpy as np, cl1norm
+    >>> t = np.arange(8.0)
+    >>> A = np.column_stack([np.ones(8), t])
+    >>> b = np.array([1.0, 1.5, 2.0, 2.5, 9.0, 3.5, 4.0, 4.5])  # 9.0: outlier
+    >>> cl1norm.solve(A, b)
+    array([1. , 0.5])
+"""
+
+from typing import NamedTuple, Optional
+
+import numpy as np
+
+from . import _cl1norm
+
+__version__ = "2.1.0"
+
+__all__ = ["solve", "Result", "SolverError"]
+
+# return codes of cl1_solve_double() / cl1_solve_float() that come from the
+# solver itself; anything above is an argument error the wrapper prevents
+_MESSAGES = {
+    0: "optimal solution found",
+    1: "no feasible solution to the constraints",
+    2: "calculations terminated prematurely due to rounding errors",
+    3: "maximum number of iterations reached",
+}
+
+
+class Result(NamedTuple):
+    """Full result of :func:`solve` (``full_output=True``).
+
+    Attributes:
+        x: the solution, ``n`` values.
+        residuals: ``[b - A@x, d - C@x, f - E@x]``, ``k + l + m`` values.
+        error: the minimum ``sum(abs(b - A@x))``.
+        iterations: number of simplex iterations.
+        status: 0 optimal, 1 infeasible constraints, 2 rounding errors,
+            3 iteration limit reached.
+    """
+
+    x: np.ndarray
+    residuals: np.ndarray
+    error: float
+    iterations: int
+    status: int
+
+    @property
+    def success(self) -> bool:
+        """True if an optimal solution was found."""
+        return self.status == 0
+
+    @property
+    def message(self) -> str:
+        """The status as text."""
+        return _MESSAGES.get(self.status, "unknown status %d" % self.status)
+
+
+class SolverError(RuntimeError):
+    """Raised by :func:`solve` if no optimal solution was found.
+
+    The ``result`` attribute holds the :class:`Result` of the attempt.
+    """
+
+    def __init__(self, result: Result):
+        super().__init__("cl1norm: %s (status %d)" % (result.message, result.status))
+        self.result = result
+
+
+def _matrix(name, M, dtype, n):
+    M = np.asarray(M, dtype=dtype)
+    if M.ndim == 1:  # a single constraint row, e.g. C=[1, 0]
+        M = M.reshape(1, -1)
+    if M.ndim != 2:
+        raise ValueError("%s must be a 2-D array, got shape %s" % (name, M.shape))
+    if n is not None and M.shape[1] != n:
+        raise ValueError("%s must have %d columns (like A), got shape %s"
+                         % (name, n, M.shape))
+    return np.ascontiguousarray(M)
+
+
+def _vector(name, v, dtype, rows, matrix_name):
+    v = np.asarray(v, dtype=dtype)
+    if v.ndim == 2 and v.shape[1] == 1:  # column vector
+        v = v[:, 0]
+    elif v.ndim == 0:  # scalar for a single constraint, e.g. d=1.2
+        v = v.reshape(1)
+    if v.ndim != 1 or v.shape[0] != rows:
+        raise ValueError("%s must have %d values (the rows of %s), got shape %s"
+                         % (name, rows, matrix_name, v.shape))
+    return np.ascontiguousarray(v)
+
+
+def solve(A, b, C=None, d=None, E=None, f=None, *,
+          tol: Optional[float] = None, maxiter: Optional[int] = None,
+          full_output: bool = False):
+    """Solve ``A @ x = b`` in the L1 sense, optionally with constraints.
+
+    Minimizes ``sum(abs(b - A @ x))`` subject to ``C @ x = d`` and
+    ``E @ x <= f``.
+
+    Args:
+        A: ``k x n`` matrix, one row per observation.
+        b: ``k`` observations.
+        C, d: optional equality constraints ``C @ x = d``, ``C`` is
+            ``l x n``. A single constraint can be given as a 1-D ``C`` and
+            a scalar ``d``.
+        E, f: optional inequality constraints ``E @ x <= f``, ``E`` is
+            ``m x n``.
+        tol: tolerance of the simplex method. ``None`` (or ``<= 0``) selects
+            the default, 2e-11 in double and 1e-5 in single precision.
+        maxiter: iteration limit. ``None`` (or ``<= 0``) selects
+            ``10 * (k + l + m)``.
+        full_output: return a :class:`Result` instead of only ``x``.
+
+    Precision: float32 inputs (all of them) are solved in single precision,
+    everything else in double precision.
+
+    Returns:
+        ``x`` (``n`` values), or a :class:`Result` if ``full_output`` is set.
+
+    Raises:
+        ValueError: inconsistent shapes, or non-finite values in the input.
+        SolverError: no optimal solution (infeasible constraints, rounding
+            errors or iteration limit); ``err.result`` holds the attempt.
+    """
+    if (C is None) != (d is None):
+        raise ValueError("C and d must be given together")
+    if (E is None) != (f is None):
+        raise ValueError("E and f must be given together")
+
+    A, b, C, d, E, f = (None if v is None else np.asarray(v)
+                        for v in (A, b, C, d, E, f))
+    given = [v for v in (A, b, C, d, E, f) if v is not None]
+    if any(np.iscomplexobj(v) for v in given):
+        raise TypeError("cl1norm: complex input is not supported")
+    single = np.result_type(*given) == np.float32
+    dtype = np.float32 if single else np.float64
+
+    A = _matrix("A", A, dtype, None)
+    k, n = A.shape
+    if k < 1 or n < 1:
+        raise ValueError("A must have at least one row and one column")
+    b = _vector("b", b, dtype, k, "A")
+
+    if C is not None:
+        C = _matrix("C", C, dtype, n)
+        d = _vector("d", d, dtype, C.shape[0], "C")
+    l = 0 if C is None else C.shape[0]
+    if E is not None:
+        E = _matrix("E", E, dtype, n)
+        f = _vector("f", f, dtype, E.shape[0], "E")
+    m = 0 if E is None else E.shape[0]
+    if l == 0:
+        C = d = None
+    if m == 0:
+        E = f = None
+
+    for name, v in (("A", A), ("b", b), ("C", C), ("d", d), ("E", E), ("f", f)):
+        if v is not None and not np.isfinite(v).all():
+            raise ValueError("%s contains NaN or Inf" % name)
+
+    x = np.empty(n, dtype=dtype)
+    res = np.empty(k + l + m, dtype=dtype)
+    status, error, iterations = _cl1norm.solve(
+        k, l, m, n, A, b, C, d, E, f,
+        0.0 if tol is None else float(tol),
+        0 if maxiter is None else int(maxiter),
+        x, res, single)
+    if status not in _MESSAGES:
+        raise RuntimeError("cl1norm: internal error, return code %d" % status)
+
+    result = Result(x, res, error, iterations, status)
+    if status != 0:
+        raise SolverError(result)
+    return result if full_output else x

@@ -1,0 +1,68 @@
+# Packaging of the cl1norm Python package (pip install cl1norm).
+#
+# setup.py adds the C extension (python/cl1norm/_cl1norm.c + src/cl1norm.c),
+# so building needs a C compiler:
+#     pip install .                  # build and install from the checkout
+#     python -m build                # sdist + wheel into dist/
+# The release wheels come from cibuildwheel in
+# .github/workflows/release-pypi.yml. The extension uses the stable ABI, so
+# there is one wheel per platform (cp311-abi3), not one per Python version.
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cl1norm"
+dynamic = ["version"]
+description = "Fast constrained L1 (least absolute deviations) solver: Barrodale-Roberts simplex in C"
+readme = "python/PYPI.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Jan Zwiener" }]
+dependencies = ["numpy>=1.23"]
+keywords = ["l1", "least-absolute-deviations", "robust-regression",
+            "linear-programming", "simplex", "barrodale-roberts", "outlier"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: C",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: MacOS",
+    "Topic :: Scientific/Engineering :: Mathematics",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.urls]
+Homepage = "https://github.com/jnz/cl1norm"
+Source = "https://github.com/jnz/cl1norm"
+Issues = "https://github.com/jnz/cl1norm/issues"
+
+[tool.setuptools]
+package-dir = { "" = "python" }
+packages = ["cl1norm"]
+include-package-data = false
+
+# cl1norm.__version__ is the version of the release (tag v<version>, checked
+# by .github/workflows/release-pypi.yml)
+[tool.setuptools.dynamic]
+version = { attr = "cl1norm.__version__" }
+
+# abi3: one interpreter per platform is enough. The architectures per runner
+# are set by the workflow matrix (CIBW_ARCHS).
+[tool.cibuildwheel]
+build = "cp311-*"
+# 32-bit ARM only as manylinux (Raspberry Pi OS), Alpine there is rare
+skip = "*-musllinux_armv7l"
+test-requires = ["pytest"]
+test-command = "pytest {project}/python/tests"
+# PyPI has no numpy wheels for 32-bit ARM, so the armv7l wheel is tested in a
+# Debian armhf container with apt's numpy instead (release-pypi.yml)
+test-skip = "*-manylinux_armv7l"

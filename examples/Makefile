@@ -10,7 +10,9 @@
 # Point it somewhere else with  make EIGEN_DIR=/usr/include/eigen3
 # (Eigen 5 needs CXXFLAGS='-std=c++14 -O2').
 #
-# example.m is the MATLAB example: put cl1norm.mex* on the path and run it.
+# example.py is the Python example (pip install cl1norm, or pip install .
+# in the repository root), example.m the MATLAB example (cl1norm.mex* on the
+# path). The CI checks both: .github/workflows/tests.yml and mex.yml.
 # ---------------------------------------------------------------------------
 
 SHELL := /bin/sh
@@ -54,7 +56,7 @@ run: $(BIN_C) $(BIN_EIGEN)
 	./$(BIN_EIGEN)
 
 check: $(BIN_C) $(BIN_EIGEN)
-	$(PYTHON) check.py ./$(BIN_C) ./$(BIN_EIGEN)
+	$(PYTHON) check.py --c ./$(BIN_C) --cpp ./$(BIN_EIGEN)
 
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)

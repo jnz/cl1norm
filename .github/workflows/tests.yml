@@ -50,6 +50,35 @@ jobs:
         run: make -C examples check CXX=${{ matrix.cxx }}
 
   # -------------------------------------------------------------------------
+  # The Python package, built from source with each platform's default
+  # compiler (MSVC on Windows), on the oldest and the newest supported
+  # CPython. scipy enables the comparison with a general LP solver.
+  # -------------------------------------------------------------------------
+  python:
+    name: python-${{ matrix.python }}-${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ['3.11', '3.14']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install the package
+        run: python -m pip install ".[test]" scipy
+
+      - name: Tests
+        run: python -m pytest python/tests
+
+      - name: Readme example
+        run: python examples/check.py --python
+
+  # -------------------------------------------------------------------------
   # Windows via MSYS2/MinGW, which is how the project is built for the
   # MATLAB mex module.
   # -------------------------------------------------------------------------

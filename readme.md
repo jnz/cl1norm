@@ -9,10 +9,13 @@ rewritten into standard form, cl1norm takes A and b
 directly and solves small and medium problems in a fixed workspace without
 dynamic memory, which makes it ideal for embedded targets.
 
-Ready-to-run examples for C, C++ (Eigen) and MATLAB are at the end of this
-page: [Examples](#examples).
+Ready-to-run examples for C, C++ (Eigen), Python and MATLAB are at the end of
+this page: [Examples](#examples). Python: `pip install cl1norm`.
 
-The solver is written in C (with a C++ wrapper and a MATLAB interface). For
+License: MIT, see [LICENSE](LICENSE).
+
+The solver is written in C (with a C++ wrapper, a Python package and a MATLAB
+interface). For
 
     A*x = b
 
@@ -194,6 +197,7 @@ The solver is a `.c` core with optional wrappers on top. Pick what you need:
 | `src/cl1norm_eigen.h`   | C++ interface for Eigen                            | C++/Eigen      |
 | `src/cl1norm_eigen.cpp` | C++ wrapper                                        | C++/Eigen      |
 | `src/cl1norm_mex.c`     | MATLAB gateway                                     | MATLAB         |
+| `python/cl1norm/`       | Python package (C extension + numpy wrapper)       | Python         |
 
 
 MATLAB
@@ -237,6 +241,46 @@ On Linux the following script might help to compile the .mex file:
     simplexinfo(1): 0 - optimal solution found. >=1 no solution found.
     simplexinfo(2): Minimum sum of absolute values of the residuals.
     simplexinfo(3): Number of simplex iterations.
+
+Python
+------
+
+    pip install cl1norm
+
+Pre-compiled wheels (CPython 3.11 and later, one stable-ABI wheel per
+platform) exist for Linux x86_64 and aarch64, Raspberry Pi OS 64-bit and
+32-bit, Windows x64 and macOS (Intel and Apple silicon). numpy is the only
+dependency. Elsewhere (e.g. a Pi Zero/1) pip builds the package from source,
+which needs a C compiler. From a checkout of this repository: `pip install .`
+
+On a Raspberry Pi (Raspberry Pi OS 64-bit, or 32-bit on a Pi 2 and newer)
+pip installs into a virtual environment. PyPI has no numpy for 32-bit ARM,
+so take numpy from apt there (works on 64-bit too):
+
+    sudo apt install python3-numpy
+    python3 -m venv --system-site-packages ~/venv
+    ~/venv/bin/pip install cl1norm
+
+    import cl1norm
+
+    x = cl1norm.solve(A, b)                          # min sum(|b - A @ x|)
+    x = cl1norm.solve(A, b, C, d, E, f)              # C @ x = d, E @ x <= f
+    r = cl1norm.solve(A, b, full_output=True)        # r.x, r.residuals, r.error,
+                                                     # r.iterations, r.status
+
+* `C`/`d` and `E`/`f` are optional (`None`), and come in pairs. A single
+  constraint can be a 1-D row and a scalar: `C=[1, 0], d=1.2`.
+* Keyword-only options: `tol` and `maxiter` (`None`: the defaults, as in C).
+* float32 inputs (all of them) are solved in single precision, everything
+  else in double precision.
+* If no optimal solution is found (infeasible constraints, rounding errors,
+  iteration limit), `cl1norm.SolverError` is raised; its `result` attribute
+  holds the attempt. Inconsistent shapes or NaN/Inf raise `ValueError`.
+* The GIL is released while solving, so threads can solve in parallel.
+* The call overhead of the Python layer is about 4 µs (mostly the numpy input
+  checks).
+
+The tests of the package: `pip install .[test]` and `pytest python/tests`.
 
 C++ environment
 ---------------
@@ -360,14 +404,15 @@ A unit test suite with a gcov code coverage report is in the `test/` folder:
 Examples
 --------
 
-All three examples fit a straight line y = x<sub>1</sub> + x<sub>2</sub>·t to
+All examples fit a straight line y = x<sub>1</sub> + x<sub>2</sub>·t to
 eight measurements, one of which (the 5th) is a gross outlier. The L1 fit
 ignores the outlier and finds the exact line y = 1 + 0.5·t, least squares would
 be pulled away to y = 1.5 + 0.571·t.
 
 The code is also in the [`examples/`](examples) folder: `make -C examples`
-builds and runs the C and the C++ example. The CI checks that the code and the
-output shown here match these files.
+builds and runs the C and the C++ example, `python examples/example.py` runs
+the Python example. The CI checks that the code and the output shown here
+match these files.
 
 ### MATLAB
 
@@ -386,6 +431,33 @@ legend('measurements', 'L1 (cl1norm)', 'least squares');
 % with constraints: offset fixed to 1.2 (C*x = d), slope at most 0.4 (E*x <= f)
 [x, res, info] = cl1norm(A, y, [1 0], 1.2, [0 1], 0.4);
 % x = [1.2; 0.4], res = [y - A*x; d - C*x; f - E*x], info(1) == 0: optimal
+```
+
+### Python
+
+```python
+import numpy as np
+import cl1norm
+
+# fit y = x[0] + x[1]*t, the 5th measurement is an outlier
+t = np.arange(8.0)
+y = np.array([1.0, 1.5, 2.0, 2.5, 9.0, 3.5, 4.0, 4.5])
+A = np.column_stack([np.ones_like(t), t])      # k x n = 8 x 2
+
+x = cl1norm.solve(A, y)
+print("L1:           ", x)
+print("least squares:", np.linalg.lstsq(A, y, rcond=None)[0])
+
+# with constraints: offset fixed to 1.2 (C @ x = d), slope at most 0.4 (E @ x <= f)
+r = cl1norm.solve(A, y, C=[1, 0], d=1.2, E=[0, 1], f=0.4, full_output=True)
+print("constrained:  ", r.x, f"sum |res| = {r.error:g},", r.message)
+```
+
+```
+$ python examples/example.py
+L1:            [1.  0.5]
+least squares: [1.5        0.57142857]
+constrained:   [1.2 0.4] sum |res| = 7.8, optimal solution found
 ```
 
 ### C

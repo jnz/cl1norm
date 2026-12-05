@@ -1,0 +1,219 @@
+name: Release Python package (PyPI)
+
+# Builds the cl1norm wheels (one cp311-abi3 wheel per platform via
+# cibuildwheel, configured in pyproject.toml) and the sdist, and uploads
+# them through Trusted Publishing (OIDC, no API token stored anywhere).
+#
+#   version tag v*      -> build, upload to pypi.org
+#   run by hand         -> build only, wheels and sdist kept as artifacts
+#   run by hand with "Upload to TestPyPI" and a dev number N
+#                       -> build version x.y.z.devN, upload to test.pypi.org
+#
+# Raspberry Pi: 64-bit Raspberry Pi OS uses the aarch64 wheel, 32-bit
+# Raspberry Pi OS (Pi 2 and newer) the armv7l wheel. PyPI has no numpy for
+# 32-bit ARM, so cibuildwheel cannot test that wheel; the test-armv7l job
+# installs it in Debian bookworm armhf (the base of Raspberry Pi OS 32-bit)
+# with numpy from apt and runs the tests there. A Pi Zero/1 (ARMv6) builds
+# from the sdist.
+#
+# The dev number exists because an index never accepts the same version
+# twice (not even after deleting it), so every test upload needs a fresh
+# one. It only changes the version inside this run, nothing is committed.
+#
+# The same tag also triggers release.yml (GitHub release with the mex
+# binaries); the two workflows are independent.
+#
+# One-time setup, separately on pypi.org and on test.pypi.org (separate
+# accounts): Publishing, add a (pending) trusted publisher with owner jnz,
+# repository cl1norm, workflow release-pypi.yml and environment pypi
+# respectively testpypi. In the GitHub repository settings create both
+# environments, pypi with a required reviewer, so every real upload waits
+# for a manual approval.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      testpypi:
+        description: 'Upload to TestPyPI (test.pypi.org)'
+        type: boolean
+        default: false
+      dev:
+        description: 'Dev number N for the TestPyPI version x.y.z.devN (new one per upload)'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Check version
+    runs-on: ubuntu-24.04
+    outputs:
+      dev: ${{ steps.check.outputs.dev }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        shell: bash
+        env:
+          TESTPYPI: ${{ inputs.testpypi }}
+          DEV: ${{ inputs.dev }}
+        run: |
+          pkg=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' python/cl1norm/__init__.py)
+          echo "package version $pkg"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            test "v$pkg" = "$GITHUB_REF_NAME" || {
+              echo "::error::tag $GITHUB_REF_NAME does not match __version__ $pkg"; exit 1; }
+          elif [[ "$TESTPYPI" == "true" ]]; then
+            [[ "$DEV" =~ ^[0-9]+$ ]] || {
+              echo "::error::TestPyPI upload needs a dev number (digits only)"; exit 1; }
+            echo "dev=$DEV" >> "$GITHUB_OUTPUT"
+            echo "TestPyPI version $pkg.dev$DEV"
+          fi
+
+  wheels:
+    name: Wheel ${{ matrix.archs }} (${{ matrix.os }})
+    needs: version
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux wheels come as manylinux and musllinux each.
+          - { os: ubuntu-24.04, archs: x86_64 }
+          - { os: ubuntu-24.04-arm, archs: aarch64 }
+          # 32-bit Raspberry Pi OS (Pi 2 and newer). QEMU runs the armv7l
+          # container in case the runner CPU has no 32-bit mode.
+          - { os: ubuntu-24.04-arm, archs: armv7l, qemu: true }
+          - { os: windows-latest, archs: AMD64 }
+          - { os: macos-15-intel, archs: x86_64 }
+          - { os: macos-15, archs: arm64 }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: QEMU
+        if: matrix.qemu
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+
+      - name: Dev version for TestPyPI
+        if: needs.version.outputs.dev != ''
+        shell: bash
+        run: |
+          sed -i.bak 's/^__version__ = "\(.*\)"$/__version__ = "\1.dev${{ needs.version.outputs.dev }}"/' python/cl1norm/__init__.py
+          grep '^__version__' python/cl1norm/__init__.py
+
+      - name: Build and test
+        uses: pypa/cibuildwheel@v3.2.1
+        env:
+          CIBW_ARCHS: ${{ matrix.archs }}
+        with:
+          output-dir: wheelhouse
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.os }}-${{ matrix.archs }}
+          path: wheelhouse/*.whl
+          if-no-files-found: error
+
+  # The armv7l wheel on what a 32-bit Raspberry Pi runs: Debian bookworm
+  # armhf, Python 3.11 and numpy from apt. pip resolves the numpy dependency
+  # against the apt package, as it does on a Pi.
+  test-armv7l:
+    name: Test armv7l wheel (Debian armhf)
+    needs: wheels
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: wheels-ubuntu-24.04-arm-armv7l
+          path: wheelhouse
+
+      - name: Install and test
+        run: |
+          docker run --rm --platform linux/arm/v7 -v "$PWD:/w" debian:bookworm sh -ec '
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends \
+                python3 python3-pip python3-numpy python3-pytest > /dev/null
+            pip3 install --break-system-packages /w/wheelhouse/*.whl
+            cd /tmp && python3 -m pytest -q /w/python/tests'
+
+  sdist:
+    name: Source distribution
+    needs: version
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Dev version for TestPyPI
+        if: needs.version.outputs.dev != ''
+        run: |
+          sed -i 's/^__version__ = "\(.*\)"$/__version__ = "\1.dev${{ needs.version.outputs.dev }}"/' python/cl1norm/__init__.py
+          grep '^__version__' python/cl1norm/__init__.py
+
+      # build the sdist, then a wheel from it and test that: catches files
+      # missing in the sdist (MANIFEST.in)
+      - name: Build, check and test
+        run: |
+          python -m pip install build twine
+          python -m build --sdist
+          python -m twine check --strict dist/*
+          python -m pip install pytest dist/*.tar.gz
+          cd /tmp && python -m pytest "$GITHUB_WORKSPACE/python/tests"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Upload to PyPI
+    needs: [wheels, test-armv7l, sdist]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+      url: https://pypi.org/project/cl1norm/
+    permissions:
+      id-token: write    # Trusted Publishing
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  publish-test:
+    name: Upload to TestPyPI
+    needs: [version, wheels, test-armv7l, sdist]
+    if: needs.version.outputs.dev != ''
+    runs-on: ubuntu-24.04
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/cl1norm/
+    permissions:
+      id-token: write    # Trusted Publishing
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
