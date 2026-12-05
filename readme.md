@@ -101,9 +101,9 @@ Run times in milliseconds (ms):
       Statistical Science 12, 4 (1997), 279-300.
       https://doi.org/10.1214/ss/1030037960
 
-### Benchmark: Cortex-M4F
+### Benchmark: Embedded ARM Cortex-M4F
 
-The same benchmark on an STM32F429 (Cortex-M4F with single precision FPU, 180
+The same benchmark on an STM32F429 (ARM Cortex-M4F with single precision FPU, 180
 MHz, flash with ART accelerator), arm-none-eabi-gcc 14.3 `-O2`.  `double` is
 soft-float on this core, `float` runs on the FPU. ECOS is the only solver of
 the PC benchmark that runs on this MCU (but still requires dynamic memory allocation
