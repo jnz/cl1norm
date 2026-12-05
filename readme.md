@@ -3,22 +3,27 @@ CL1NORM: Simplex L1 Solver Function
 
 [![tests](https://github.com/jnz/cl1norm/actions/workflows/tests.yml/badge.svg)](https://github.com/jnz/cl1norm/actions/workflows/tests.yml)
 
+cl1norm solves A*x = b in the L1 sense instead of least squares, which makes
+it robust against outliers in b. A general LP solver needs this problem
+rewritten into standard form, cl1norm takes A and b
+directly and solves small and medium problems in a fixed workspace without
+dynamic memory, which makes it ideal for embedded targets.
 
-This module, written in C (with a C++ wrapper and a MATLAB interface), solves
-linear programming problems in the following form:
+The solver is written in C (with a C++ wrapper and a MATLAB interface). For
 
     A*x = b
 
-**A** is a known design matrix, **b** is a known vector (e.g. from measurements).
-The vector **x** is the resulting L1 solution calculated by the `cl1norm` function:
+with a known design matrix **A** and a known vector **b** (e.g. from
+measurements), it finds the **x** that minimizes the sum of the absolute
+residuals (L1 norm):
+
+    min. Σ( |b - A*x| )
+
+In MATLAB:
 
     x = cl1norm(A, b);
 
 ![gif](doc/cl1example.gif?raw=1)
-
-The sum of the absolute values of the residuals is minimized (L1 norm):
-
-    min. Σ( |b - A*x| )
 
 Optionally linear constraints and linear inequality constraints can be specified:
 
@@ -63,10 +68,11 @@ Speed
 
 cl1norm compared with other L1 solvers: *k* observations, *n* unknowns, every 7th observation
 a gross outlier, *l* equality and *m* inequality constraints. Single
-threaded on one P-core of an Intel Raptor Lake i5 CPU, median of repeated runs,
-times in ms.
+threaded on one P-core of an Intel Raptor Lake i5 CPU, median of repeated runs.
 
-Example: `constr 50x5 l2 m10` is k = 50, n = 5, l = 2, m = 10.
+Example: `constr 50x5 l2 m10` is *k* = 50, *n* = 5, *l* = 2, *m* = 10.
+
+Run times in milliseconds (ms):
 
 | problem (k x n)       | cl1norm | HiGHS simplex | HiGHS IPM |  ECOS | Clarabel | statsmodels |
 |-----------------------|--------:|--------------:|----------:|------:|---------:|------------:|
@@ -83,11 +89,9 @@ Example: `constr 50x5 l2 m10` is k = 50, n = 5, l = 2, m = 10.
 | constr 2000x10 l3 m20 |    3.92 |           117 |      61.7 |  18.2 |     22.9 |           – |
 
 * HiGHS 1.16, ECOS 2.0, Clarabel 0.11, statsmodels 0.15.
-* For small and medium problems cl1norm is 10 to 30 times faster than the
-  fastest general LP solver. Its run time grows almost with k² though, that of
-  the interior point methods about linearly with k: at k = 10000 ECOS is
-  close (n = 5) and the approximate IRLS of statsmodels is faster from about
-  k = 5000 on. This matches the classic result of Portnoy and Koenker that
+* For small and medium problems cl1norm is faster than the
+  fastest general LP solver (run time grows approx. with k² though).
+  This matches the classic result of Portnoy and Koenker that
   the Barrodale-Roberts simplex is hard to beat up to a few thousand
   observations, and interior point methods win for large problems:
 
@@ -96,21 +100,6 @@ Example: `constr 50x5 l2 m10` is k = 50, n = 5, l = 2, m = 10.
       Squared-Error versus Absolute-Error Estimators.
       Statistical Science 12, 4 (1997), 279-300.
       https://doi.org/10.1214/ss/1030037960
-
-Accuracy, worst case over all problems: the objective `Σ|b - A*x|` relative
-to the best solver, and the largest violation of a constraint:
-
-| solver          | objective gap | constraint violation |
-|-----------------|--------------:|---------------------:|
-| cl1norm         |       2.7e-13 |              1.4e-15 |
-| HiGHS simplex   |       2.7e-13 |              7.4e-15 |
-| HiGHS IPM       |       2.7e-13 |              7.4e-15 |
-| ECOS            |       5.1e-10 |              1.7e-10 |
-| Clarabel        |       4.2e-09 |              1.3e-14 |
-| statsmodels     |       9.6e-08 |                    – |
-
-The simplex solvers end in a vertex and are exact up to rounding, the interior
-point solvers stop at a tolerance.
 
 ### Benchmark: Cortex-M4F
 
@@ -122,15 +111,17 @@ with `malloc()`).
 cl1norm solves all problems in a fixed workspace whose size is known at compile
 time, 27 KB for the largest one (200x10, double), 15 KB in float.
 
-| problem (k x n)      | iterations | cl1norm double [ms] | cl1norm float [ms] | ECOS double [ms] |
-|----------------------|-----------:|--------------------:|-------------------:|-----------------:|
-| fit 20x2             |          4 |                 1.0 |               0.12 |               83 |
-| fit 50x5             |         12 |                10.0 |               0.95 |              371 |
-| fit 100x5            |         16 |                27.8 |               2.70 |    out of memory |
-| fit 100x10           |         31 |                65.4 |               5.84 |    out of memory |
-| fit 200x10           |         44 |                 187 |               17.0 |    out of memory |
-| constr 50x5 l2 m10   |         10 |                9.14 |               0.91 |              442 |
-| constr 100x10 l3 m20 |         34 |                83.3 |               7.72 |    out of memory |
+Run times in milliseconds (ms):
+
+| problem (k x n)      | iterations | cl1norm float      | cl1norm double      | ECOS double      |
+|----------------------|-----------:|-------------------:|--------------------:|-----------------:|
+| fit 20x2             |          4 |               0.12 |                 1.0 |               83 |
+| fit 50x5             |         12 |               0.95 |                10.0 |              371 |
+| fit 100x5            |         16 |               2.70 |                27.8 |    out of memory |
+| fit 100x10           |         31 |               5.84 |                65.4 |    out of memory |
+| fit 200x10           |         44 |               17.0 |                 187 |    out of memory |
+| constr 50x5 l2 m10   |         10 |               0.91 |                9.14 |              442 |
+| constr 100x10 l3 m20 |         34 |               7.72 |                83.3 |    out of memory |
 
 * RAM: cl1norm needs only the workspace of `CL1_WORK_LEN`/`CL1_IWORK_LEN`,
   e.g. 1.5 KB (double) or 0.9 KB (float) for 20x2, and no heap.
