@@ -147,10 +147,18 @@ The solver is a `.c` core with optional wrappers on top. Pick what you need:
 MATLAB
 ------
 
-### Re-build the MATLAB mex file
+### Download or re-build the mex file
 
-Pre-compiled MATLAB `.mex` binaries for Windows and Linux are available in the
-build/ folder.
+Pre-compiled binaries for Linux (`.mexa64`), Windows (`.mexw64`) and macOS on
+Apple silicon (`.mexmaca64`) are attached to the
+[releases](https://github.com/jnz/cl1norm/releases). They are built with
+MATLAB R2023b and work with R2023b and later. Put the file for your platform
+on the MATLAB path.
+
+On macOS, a downloaded mex file is blocked by Gatekeeper until the quarantine
+flag is removed:
+
+    xattr -d com.apple.quarantine cl1norm.mexmaca64
 
 To re-build from source, type in the MATLAB console (in the repository root):
 

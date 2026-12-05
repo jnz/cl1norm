@@ -4,7 +4,8 @@ name: mex
 # in MATLAB (test/mex/test_cl1norm_mex.m) and uploads the binaries as build
 # artifacts. Kept apart from tests.yml because installing MATLAB takes a few
 # minutes: it runs when the solver or the mex test changes, or by hand
-# (Actions > mex > Run workflow).
+# (Actions > mex > Run workflow). release.yml calls it to build the binaries
+# of a release.
 #
 # matlab-actions/setup-matlab needs no MATLAB license in public repositories.
 
@@ -21,12 +22,15 @@ on:
       - 'test/mex/**'
       - '.github/workflows/mex.yml'
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
+# a fixed prefix, not github.workflow: when release.yml calls this workflow,
+# github.workflow is the caller's name
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: mex-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

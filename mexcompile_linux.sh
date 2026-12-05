@@ -31,8 +31,9 @@ if [ -n "${CC:-}" ]; then
     args+=("GCC=$CC")
 fi
 
+mkdir -p build
+cd build
 # Old MATLAB releases pass -ansi to gcc for C files, so -std=c99 is appended
 # explicitly (the last -std option wins).
-cd build
 "$mex" ${args[@]+"${args[@]}"} CFLAGS='$CFLAGS -std=c99' -O -output cl1norm \
     ../src/cl1norm_mex.c ../src/cl1norm.c

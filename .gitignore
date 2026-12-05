@@ -14,9 +14,12 @@ test/coverage/
 # ---------------------------------------------------------------------------
 # build output
 #
-# note: the pre-compiled MATLAB modules in build/ are tracked on purpose,
-# so no *.mex* pattern here
+# the MATLAB mex binaries are published as GitHub release assets
+# (.github/workflows/release.yml), not tracked here
 # ---------------------------------------------------------------------------
+*.mex*
+build/
+mex-out/
 *.o
 *.obj
 *.a
