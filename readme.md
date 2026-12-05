@@ -61,6 +61,55 @@ and goes back to the unconstrained version in:
     SIAM J. Numer. Anal. 10, 5 (October 1973), 839-848.
     https://doi.org/10.1137/0710069
 
+Problem and matrix dimensions
+-----------------------------
+
+cl1norm solves
+
+$$
+\min_{x} \sum_{i=1}^{k} \left| b_i - \sum_{j=1}^{n} A_{ij} x_j \right|
+\quad \text{subject to} \quad C x = d, \quad E x \le f
+$$
+
+with
+
+$$
+A \in \mathbb{R}^{k \times n}, \quad b \in \mathbb{R}^{k}, \qquad
+C \in \mathbb{R}^{l \times n}, \quad d \in \mathbb{R}^{l}, \qquad
+E \in \mathbb{R}^{m \times n}, \quad f \in \mathbb{R}^{m}, \qquad
+x \in \mathbb{R}^{n}
+$$
+
+| name  | size            | meaning                                       |                        |
+|-------|-----------------|-----------------------------------------------|------------------------|
+| **A** | *k* x *n*       | design matrix, one row per observation        | required               |
+| **b** | *k* x 1         | observations (e.g. measurements)              | required               |
+| **C** | *l* x *n*       | equality constraint matrix                    | optional (*l* = 0)     |
+| **d** | *l* x 1         | right-hand side of the equality constraints   | optional (*l* = 0)     |
+| **E** | *m* x *n*       | inequality constraint matrix                  | optional (*m* = 0)     |
+| **f** | *m* x 1         | upper bounds of the inequality constraints    | optional (*m* = 0)     |
+| **x** | *n* x 1         | unknowns, the solution                        | output                 |
+| res   | (*k*+*l*+*m*) x 1 | residuals [b - A\*x; d - C\*x; f - E\*x]     | output, optional       |
+
+*k* observations, *n* unknowns, *l* equality and *m* inequality constraints.
+The same names are used for the arguments of the C function
+`cl1_solve_double(k, l, m, n, ...)` and in the benchmarks below.
+Only the residuals of **A** are minimized; the rows of **C** must hold
+exactly and the rows of **E** must not be exceeded.
+
+Block view of the sizes:
+
+                  n               1          1
+            +-----------+                  +---+
+            |           |                  |   |
+        k   |     A     |       +---+      | b |   k    A*x ~ b    L1 fit
+            |           |       |   |      |   |
+            +-----------+       |   |      +---+
+        l   |     C     |   *   | x |  n   | d |   l    C*x = d    equality
+            +-----------+       |   |      +---+
+        m   |     E     |       +---+      | f |   m    E*x <= f   inequality
+            +-----------+                  +---+
+
 Speed
 -----
 
