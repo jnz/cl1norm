@@ -12,6 +12,13 @@
  * It was produced mechanically from src/cl1norm.cpp (the DBGCHECK helper, the
  * MAT() macro and the cl1() template, copied unchanged), so it is the
  * behaviour of that file at the commit named above, not a re-typing of it.
+ *
+ * The one deliberate change since: the type of the accumulator `sum`, which
+ * was a hard coded double, is the template parameter `acc`. It defaults to
+ * double, so cl1_reference_double() and cl1_reference_float() compile to
+ * exactly the code they always were. cl1_reference_float_float_acc() is the
+ * oracle for the float solver's default float accumulator (see
+ * CL1_FLOAT_DOUBLE_ACCUMULATOR in src/cl1norm.c).
  */
 
 #include <math.h>
@@ -51,7 +58,7 @@ static int DBGCHECK(int row, int col, int rows_total, int cols_total, int line)
     M[(((row)-1) + ((column)-1)*(rows_total)) + \
     DBGCHECK(row, column, rows_total, cols_total, __LINE__)] /* column-major */
 
-template <typename real>
+template <typename real, typename acc = double>
 static void cl1(const int *k, const int *l, const int *m,
                 const int *n, const int *klmd, const int *klm2d,
                 const int *nklmd, const int *n2d, real *q,
@@ -64,7 +71,7 @@ static void cl1(const int *k, const int *l, const int *m,
     real sn, zu, zv;
     int nk1, klm, jmn, nkl, jpn;
     real cuv;
-    double sum;
+    acc sum;
     int klm1, klm2, nkl1, iimn, nklm;
     real xmin, xmax;
     int iout, iineg, maxit;
@@ -206,7 +213,7 @@ L160:
             iineg = -ii;
             z__ = MAT(cu, 2, iineg, 2, *nklmd);
         L180:
-            sum += (double)MAT(q, i, j, qrows, qcols) * (double)z__;
+            sum += (acc)MAT(q, i, j, qrows, qcols) * (acc)z__;
         }
         MAT(q, klm1, j, qrows, qcols) = (real)sum;
     }
@@ -509,7 +516,7 @@ L590:
         iimn = ii - *n;
         res[iimn-1] = sn * MAT(q, i, n1, qrows, qcols);
         if (ii >= n1 && ii <= nk) {
-            sum += (double)MAT(q, i, n1, qrows, qcols);
+            sum += (acc)MAT(q, i, n1, qrows, qcols);
         }
     L640:
         ;
@@ -539,4 +546,17 @@ void cl1_reference_float(const int *k, const int *l, const int *m,
 {
     cl1_reference::cl1<float>(k, l, m, n, klmd, klm2d, nklmd, n2d, q, kode,
                               toler, iter, x, res, error, cu, iu, s);
+}
+
+void cl1_reference_float_float_acc(const int *k, const int *l, const int *m,
+                                   const int *n, const int *klmd,
+                                   const int *klm2d, const int *nklmd,
+                                   const int *n2d, float *q, int *kode,
+                                   const float *toler, int *iter, float *x,
+                                   float *res, float *error, float *cu,
+                                   int *iu, int *s)
+{
+    cl1_reference::cl1<float, float>(k, l, m, n, klmd, klm2d, nklmd, n2d, q,
+                                     kode, toler, iter, x, res, error, cu, iu,
+                                     s);
 }

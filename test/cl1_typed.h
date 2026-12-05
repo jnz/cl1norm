@@ -8,7 +8,7 @@
 #ifndef CL1_TYPED_H
 #define CL1_TYPED_H
 
-#include "cl1norm.h"
+#include "cl1norm_eigen.h"
 
 template <typename T>
 struct Cl1Solver;
@@ -45,6 +45,21 @@ struct Cl1Solver<double>
         cl1_c_double(k, l, m, n, klmd, klm2d, nklmd, n2d, q, kode, toler,
                      iter, x, res, error, cu, iu, s);
     }
+
+    static cl1_result_t solve_c(int k, int l, int m, int n,
+                                const double *A, const double *b,
+                                const double *C, const double *d,
+                                const double *E, const double *f,
+                                cl1_layout_t layout, double tolerance,
+                                int max_iter, double *x, double *res,
+                                double *error, int *iterations,
+                                double *work, size_t work_len,
+                                int *iwork, size_t iwork_len)
+    {
+        return cl1_solve_double(k, l, m, n, A, b, C, d, E, f, layout, tolerance,
+                              max_iter, x, res, error, iterations,
+                              work, work_len, iwork, iwork_len);
+    }
 };
 
 template <>
@@ -76,6 +91,21 @@ struct Cl1Solver<float>
     {
         cl1_c_float(k, l, m, n, klmd, klm2d, nklmd, n2d, q, kode, toler,
                     iter, x, res, error, cu, iu, s);
+    }
+
+    static cl1_result_t solve_c(int k, int l, int m, int n,
+                                const float *A, const float *b,
+                                const float *C, const float *d,
+                                const float *E, const float *f,
+                                cl1_layout_t layout, float tolerance,
+                                int max_iter, float *x, float *res,
+                                float *error, int *iterations,
+                                float *work, size_t work_len,
+                                int *iwork, size_t iwork_len)
+    {
+        return cl1_solve_float(k, l, m, n, A, b, C, d, E, f, layout, tolerance,
+                              max_iter, x, res, error, iterations,
+                              work, work_len, iwork, iwork_len);
     }
 };
 

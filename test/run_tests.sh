@@ -4,7 +4,7 @@
 #
 #   usage: run_tests.sh <binary> <logfile> [args...]
 #
-# 1) The DBGCHECK() bounds check in cl1norm.cpp only *prints* when a matrix
+# 1) The DBGCHECK() bounds check in cl1norm.c only *prints* when a matrix
 #    access runs out of bounds (outside of MATLAB it cannot abort), and then
 #    performs the access anyway. Without this wrapper such a bug would scroll
 #    past in the output while the suite still reports success -- exactly the
@@ -25,7 +25,7 @@ cat "$log"
 
 if grep -q "Error in line" "$log"; then
     echo
-    echo "FAILED: DBGCHECK reported an out of bounds matrix access in cl1norm.cpp"
+    echo "FAILED: DBGCHECK reported an out of bounds matrix access in the solver"
     echo "        (see the 'Error in line <n>: row <r> col <c>' messages above)"
     exit 1
 fi

@@ -11,9 +11,8 @@ then
 fi
 
 CCPATH="/usr/bin/gcc-4.9"
-CPPPATH="/usr/bin/g++-4.9"
 
-if [ ! -f $CCPATH ] || [ ! -f $CPPPATH ]
+if [ ! -f $CCPATH ]
 then
   echo "GCC not found"
   echo "Install GCC 4.9: sudo apt-get install gcc-4.9"
@@ -22,6 +21,9 @@ fi
 
 pushd build
 
-$pathmex GCC='/usr/bin/g++-4.9' -O ../src/cl1norm.cpp
+# The sources are C99. Old MATLAB releases pass -ansi to gcc for C files,
+# so -std=c99 is appended explicitly.
+$pathmex GCC="$CCPATH" CFLAGS='$CFLAGS -std=c99' -O -output cl1norm \
+    ../src/cl1norm_mex.c ../src/cl1norm.c
 
 popd

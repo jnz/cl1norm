@@ -21,4 +21,13 @@ void cl1_reference_float(const int *k, const int *l, const int *m,
                          int *kode, const float *toler, int *iter, float *x,
                          float *res, float *error, float *cu, int *iu, int *s);
 
+/* the float version with its sums accumulated in float instead of double */
+void cl1_reference_float_float_acc(const int *k, const int *l, const int *m,
+                                   const int *n, const int *klmd,
+                                   const int *klm2d, const int *nklmd,
+                                   const int *n2d, float *q, int *kode,
+                                   const float *toler, int *iter, float *x,
+                                   float *res, float *error, float *cu,
+                                   int *iu, int *s);
+
 #endif /* CL1_REFERENCE_H */

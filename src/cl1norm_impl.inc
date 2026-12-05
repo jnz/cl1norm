@@ -1,242 +1,33 @@
 /**
- * @file cl1norm.cpp
+ * @file cl1norm_impl.inc
  *
- * SIMPLEX LINEAR PROGRAMMING SOLVER
- * =================================
+ * The solver kernel of cl1norm. NOT a standalone source file: it is included
+ * by cl1norm.c once per floating point type (double and float), the C way of
+ * writing the algorithm once and instantiating it twice. Do not compile it
+ * on its own and do not include it anywhere else.
  *
- * MEX Arguments: A, B, C, D, E, F
- *  A*X = B
- *  C*X = D
- *  E*X <= F
+ * The including file provides:
  *
- * Return value:
- *  X
- *  RESIDUALS (optional)
- *  INFO (optional)
+ *   real          the floating point type of this instance (float/double)
+ *   acc_real      the type of the sums over all tableau rows (see cl1norm.c)
+ *   CL1_FN(name)  maps a base name to its typed name, e.g. name##_double
+ *   MAT()         the 1-based, bounds checked matrix access macro
+ *   CL1_DEFAULT_TOL  the default TOLER of this type for cl1_solve_*()
  *
- * @brief
- * This function uses a modification of the simplex
- * method of linear programming to calculate an l1 solution
- * to a k-by-n system of linear equations
- *             A*X=B
- * subject to l linear equality constraints
- *             C*X=D
- * and m linear inequality constraints
- *             E*X <= F
+ * Everything this file defines is #undef'd again at its end, so the second
+ * inclusion starts from a clean slate.
  *
- * C/C++ code by Jan Zwiener (2015).
- *
- * INFO vector:
- * INFO(1) = return code:
- *                        0- optimal solution found,
- *                        1- no feasible solution to the
- *                           constraints,
- *                        2- calculations terminated
- *                           prematurely due to rounding errors,
- *                        3- maximum number of iterations reached.
- *
- * INFO(2) = minimum sum of absolute values of the residuals.
- * INFO(3) = number of simplex iterations.
- *
- * Based on:
- *     [552] I. Barrodale and F. D. K. Roberts. 1980.
- *           Algorithm 552: Solution of the Constrained l1 Linear
- *           Approximation Problem [F4].
- *           ACM Trans. Math. Softw. 6, 2 (June 1980), 231-235.
- *           https://doi.org/10.1145/355887.355896
- *           -- the published FORTRAN code and the parameter semantics
- *              (K, L, M, N, Q, KODE, TOLER, ITER, X, RES, ERROR, CU, IU, S)
- *              that this file still implements one to one.
- *
- *     [BR78] I. Barrodale and F. D. K. Roberts. 1978.
- *           An Efficient Algorithm for Discrete l1 Linear Approximation
- *           with Linear Constraints.
- *           SIAM J. Numer. Anal. 15, 3 (June 1978), 603-611.
- *           https://doi.org/10.1137/0715040
- *           -- derives the algorithm. Section 2 and Tables 1-3 explain the
- *              condensed tableau and the two modifications that make the
- *              method fast. The comments below refer to it as [BR78].
- *
- *     FORTRAN code:
- *     552.f -- translated by f2c (version 20100827).
- *
- * The f2c output has since been restructured by hand: the GOTO web was turned
- * into ordinary loops, the generated identifiers were given names taken from
- * the papers, and the tableau layout is documented below. This is a pure
- * readability change -- test/test_differential.cpp compares the current code
- * against a frozen copy of the f2c translation and requires bit identical
- * results on a large randomized corpus.
- *
- * Compile in MATLAB as .mex file with:
- *      mex -O cl1norm.cpp
- * @{ */
+ * The parameter description of the published Algorithm 552 is in cl1norm.h,
+ * the literature references are in cl1norm.c.
+ */
 
-/******************************************************************************
- * INCLUDE FILES
- ******************************************************************************/
+/* Typed names of this instance. The code below keeps the plain names it has
+   always had, which keeps it readable and easy to compare with the history. */
+#define cl1                  CL1_FN(cl1_c)
+#define cl1_extract_solution CL1_FN(cl1_extract_solution)
+#define cl1_solve            CL1_FN(cl1_solve)
+#define cl1_copy_rows        CL1_FN(cl1_copy_rows)
 
-#include <stdio.h> /* printf() in DBGCHECK(), needed in both builds */
-
-#ifdef MATLAB_MEX_FILE
-#include "mex.h"
-#else
-#include <stdbool.h> /* bool type */
-#include "cl1norm.h" /* Eigen interface header */
-#endif
-
-#include <math.h> /* fabs() */
-#include <stdlib.h> /* abs() */
-
-/******************************************************************************
- * DEFINES
- ******************************************************************************/
-
-#define ENABLE_EIGEN_CPP_INTERFACE
-#define DEFAULT_TOLERANCE (2e-11) /* change the MATLAB mexFunction() help text
-                                    if you change this */
-
-#define DEFAULT_TOLERANCE_FLOAT (1e-5)
-
-/******************************************************************************
- * TYPEDEFS
- ******************************************************************************/
-
-/* some typedefs used in the cl1() function */
-#ifdef MATLAB_MEX_FILE
-typedef double real;
-#else
-using namespace Eigen;
-#endif
-
-/******************************************************************************
- * LOCAL FUNCTION PROTOTYPES
- ******************************************************************************/
-
-/******************************************************************************
- * FUNCTION BODIES
- ******************************************************************************/
-
-/* helper function to make sure the array access is not out of bound */
-#ifdef NDEBUG
-#define DBGCHECK(row, col, rows_total, cols_total, line) (0)
-#else
-static int DBGCHECK(int row, int col, int rows_total, int cols_total, int line)
-{
-    row--; col--;
-    if (row >= rows_total || col >= cols_total || row < 0 || col < 0)
-    {
-        printf("Error in line %i: row %i col %i\n", line, row, col);
-#ifdef MATLAB_MEX_FILE
-        mexErrMsgIdAndTxt("JanZwiener:cl1norm:dimension",
-                          "cl1norm internal error.");
-#endif
-    }
-    return 0; /* always return 0 to be transparent to the MAT() macro */
-}
-#endif
-
-/* helper macro for MATRIX access. This is using column-major access
- * for the MEX interface (MATLAB has Fortran roots).
- * The index is not zero-based! So it can be directly used in the
- * Fortran code.
- * Eigen is also using column-major access. But if you need row-major,
- * there is a macro for that too (see below).
- * DBGCHECK is here to make sure we don't mess something up.
- * DBGCHECK is only active if NDEBUG is not defined. */
-#define MAT(M, row, column, rows_total, cols_total) \
-    M[(((row)-1) + ((column)-1)*(rows_total)) + \
-    DBGCHECK(row, column, rows_total, cols_total, __LINE__)] /* column-major */
-/* row-major access: */
-#if 0
-#define MAT(M, row, column, rows_total, cols_total) \
-    M[(((column)-1) + ((row)-1)*(cols_total)) + \
-    DBGCHECK(row, column, rows_total, cols_total, __LINE__)]
-#endif
-
-/* THIS FUNCTION USES A MODIFICATION OF THE SIMPLEX
-   METHOD OF LINEAR PROGRAMMING TO CALCULATE AN L1 SOLUTION
-   TO A K BY N SYSTEM OF LINEAR EQUATIONS
-               AX=B
-   SUBJECT TO L LINEAR EQUALITY CONSTRAINTS
-               CX=D
-   AND M LINEAR INEQUALITY CONSTRAINTS
-               EX.LE.F.
-   DESCRIPTION OF PARAMETERS
-   K      NUMBER OF ROWS OF THE MATRIX A (K.GE.1).
-   L      NUMBER OF ROWS OF THE MATRIX C (L.GE.0).
-   M      NUMBER OF ROWS OF THE MATRIX E (M.GE.0).
-   N      NUMBER OF COLUMNS OF THE MATRICES A,C,E (N.GE.1).
-   KLMD   SET TO AT LEAST K+L+M FOR ADJUSTABLE DIMENSIONS.
-   KLM2D  SET TO AT LEAST K+L+M+2 FOR ADJUSTABLE DIMENSIONS.
-   NKLMD  SET TO AT LEAST N+K+L+M FOR ADJUSTABLE DIMENSIONS.
-   N2D    SET TO AT LEAST N+2 FOR ADJUSTABLE DIMENSIONS
-   Q      TWO DIMENSIONAL REAL ARRAY WITH KLM2D ROWS AND
-          AT LEAST N2D COLUMNS.
-          ON ENTRY THE MATRICES A,C AND E, AND THE VECTORS
-          B,D AND F MUST BE STORED IN THE FIRST K+L+M ROWS
-          AND N+1 COLUMNS OF Q AS FOLLOWS
-               A B
-           Q = C D
-               E F
-          THESE VALUES ARE DESTROYED BY THE SUBROUTINE.
-   KODE   A CODE USED ON ENTRY TO, AND EXIT
-          FROM, THE SUBROUTINE.
-          ON ENTRY, THIS SHOULD NORMALLY BE SET TO 0.
-          HOWEVER, IF CERTAIN NONNEGATIVITY CONSTRAINTS
-          ARE TO BE INCLUDED IMPLICITLY, RATHER THAN
-          EXPLICITLY IN THE CONSTRAINTS EX.LE.F, THEN KODE
-          SHOULD BE SET TO 1, AND THE NONNEGATIVITY
-          CONSTRAINTS INCLUDED IN THE ARRAYS X AND
-          RES (SEE BELOW).
-          ON EXIT, KODE HAS ONE OF THE
-          FOLLOWING VALUES
-               0- OPTIMAL SOLUTION FOUND,
-               1- NO FEASIBLE SOLUTION TO THE
-                  CONSTRAINTS,
-               2- CALCULATIONS TERMINATED
-                  PREMATURELY DUE TO ROUNDING ERRORS,
-               3- MAXIMUM NUMBER OF ITERATIONS REACHED.
-   TOLER  A SMALL POSITIVE TOLERANCE. EMPIRICAL
-          EVIDENCE SUGGESTS TOLER = 10**(-D*2/3),
-          WHERE D REPRESENTS THE NUMBER OF DECIMAL
-          DIGITS OF ACCURACY AVAILABLE. ESSENTIALLY,
-          THE SUBROUTINE CANNOT DISTINGUISH BETWEEN ZERO
-          AND ANY QUANTITY WHOSE MAGNITUDE DOES NOT EXCEED
-          TOLER. IN PARTICULAR, IT WILL NOT PIVOT ON ANY
-          NUMBER WHOSE MAGNITUDE DOES NOT EXCEED TOLER.
-   ITER   ON ENTRY ITER MUST CONTAIN AN UPPER BOUND ON
-          THE MAXIMUM NUMBER OF ITERATIONS ALLOWED.
-          A SUGGESTED VALUE IS 10*(K+L+M). ON EXIT ITER
-          GIVES THE NUMBER OF SIMPLEX ITERATIONS.
-   X      ONE DIMENSIONAL REAL ARRAY OF SIZE AT LEAST N2D.
-          ON EXIT THIS ARRAY CONTAINS A
-          SOLUTION TO THE L1 PROBLEM. IF KODE=1
-          ON ENTRY, THIS ARRAY IS ALSO USED TO INCLUDE
-          SIMPLE NONNEGATIVITY CONSTRAINTS ON THE
-          VARIABLES. THE VALUES -1, 0, OR 1
-          FOR X(J) INDICATE THAT THE J-TH VARIABLE
-          IS RESTRICTED TO BE .LE.0, UNRESTRICTED,
-          OR .GE.0 RESPECTIVELY.
-   RES    ONE DIMENSIONAL REAL ARRAY OF SIZE AT LEAST KLMD.
-          ON EXIT THIS CONTAINS THE RESIDUALS B-AX
-          IN THE FIRST K COMPONENTS, D-CX IN THE
-          NEXT L COMPONENTS (THESE WILL BE =0),AND
-          F-EX IN THE NEXT M COMPONENTS. IF KODE=1 ON
-          ENTRY, THIS ARRAY IS ALSO USED TO INCLUDE SIMPLE
-          NONNEGATIVITY CONSTRAINTS ON THE RESIDUALS
-          B-AX. THE VALUES -1, 0, OR 1 FOR RES(I)
-          INDICATE THAT THE I-TH RESIDUAL (1.LE.I.LE.K) IS
-          RESTRICTED TO BE .LE.0, UNRESTRICTED, OR .GE.0
-          RESPECTIVELY.
-   ERROR  ON EXIT, THIS GIVES THE MINIMUM SUM OF
-          ABSOLUTE VALUES OF THE RESIDUALS.
-   CU     A TWO DIMENSIONAL REAL ARRAY WITH TWO ROWS AND
-          AT LEAST NKLMD COLUMNS USED FOR WORKSPACE.
-   IU     A TWO DIMENSIONAL INTEGER ARRAY WITH TWO ROWS AND
-          AT LEAST NKLMD COLUMNS USED FOR WORKSPACE.
-   S      INTEGER ARRAY OF SIZE AT LEAST KLMD, USED FOR
-          WORKSPACE.
-*/
 /* ---------------------------------------------------------------------------
  * The linear program
  * ------------------
@@ -323,16 +114,13 @@ static int DBGCHECK(int row, int col, int rows_total, int cols_total, int line)
  * therefore the residuals. The minimum sum of absolute residuals is the sum
  * of the r column over the rows whose basis variable belongs to A.
  */
-#ifndef MATLAB_MEX_FILE
-template <typename real>
-#endif
 static void cl1_extract_solution(const real *q, int qrows, int qcols,
                                  int num_x, int num_rows, int rhs_col,
                                  int label_col, int last_a_var,
                                  real *x, real *res, real *error)
 {
     const int first_a_var = num_x + 1;
-    double sum = 0.0; /* accumulated in double even in the float version */
+    acc_real sum = 0;
     int i, j;
 
     /* qcols is only read by the bounds check inside MAT(), which compiles
@@ -368,7 +156,7 @@ static void cl1_extract_solution(const real *q, int qrows, int qcols,
             res[label - num_x - 1] = sign * TAB(i, rhs_col);
             if (label >= first_a_var && label <= last_a_var)
             {
-                sum += (double)TAB(i, rhs_col);
+                sum += (acc_real)TAB(i, rhs_col);
             }
         }
     }
@@ -386,16 +174,13 @@ static void cl1_extract_solution(const real *q, int qrows, int qcols,
  * `int *iu` may alias a `const int *` argument, so with pointers the
  * dimensions had to be reloaded inside the innermost loops.
  *
- * The exported cl1_c_double() / cl1_c_float() keep the original pointer
- * signature.
+ * `cl1` is mapped to cl1_c_double() / cl1_c_float() at the top of this file,
+ * so this is the exported function itself, not a static helper behind it.
  */
-#ifndef MATLAB_MEX_FILE
-template <typename real>
-#endif
-static void cl1(int k, int l, int m, int n,
-                int klmd, int klm2d, int nklmd, int n2d, real *q,
-                int *kode, real toler, int *iter, real *x,
-                real *res, real *error, real *cu, int *iu, int *s)
+void cl1(int k, int l, int m, int n,
+         int klmd, int klm2d, int nklmd, int n2d, real *q,
+         int *kode, real toler, int *iter, real *x,
+         real *res, real *error, real *cu, int *iu, int *s)
 {
     const int qrows = klm2d;
     const int qcols = n2d;
@@ -654,13 +439,14 @@ static void cl1(int k, int l, int m, int n,
              * with it every cost. Inside the simplex loop the Gauss-Jordan
              * step keeps this row up to date incrementally.
              *
-             * The inner sum accumulates in double even in the float
-             * instantiation. That is deliberate and must not be "cleaned
-             * up": it is what keeps the single precision version usable.
+             * The sum is of type acc_real: double in the double instance, and
+             * in the float instance float unless CL1_FLOAT_DOUBLE_ACCUMULATOR
+             * asks for the double accumulation of the published code (see
+             * cl1norm.c for why that is not the default).
              * -------------------------------------------------------------- */
             for (j = first_active_col; j <= rhs_col; ++j)
             {
-                double sum = 0; /* double even in the float version */
+                acc_real sum = 0;
 
                 for (i = 1; i <= num_rows; ++i)
                 {
@@ -668,7 +454,7 @@ static void cl1(int k, int l, int m, int n,
                     const real basis_cost =
                         (label < 0) ? COST_NEG(-label) : COST_POS(label);
 
-                    sum += (double)TAB(i, j) * (double)basis_cost;
+                    sum += (acc_real)TAB(i, j) * (acc_real)basis_cost;
                 }
                 TAB(cost_row, j) = (real)sum;
             }
@@ -835,7 +621,8 @@ static void cl1(int k, int l, int m, int n,
 
                         for (i = 1; i <= num_artificials; ++i)
                         {
-                            const real z = fabs(TAB(i, entering_col));
+                            /* fabs() is exact, the cast back is lossless */
+                            const real z = (real)fabs(TAB(i, entering_col));
 
                             if (!(z <= best_abs))
                             {
@@ -1084,434 +871,172 @@ static void cl1(int k, int l, int m, int n,
     }
 }
 
+/* ==========================================================================
+ * Convenience interface (documented in cl1norm.h)
+ *
+ * Nothing numerical happens here: the separate matrices are packed into the
+ * Q tableau of Algorithm 552 inside the workspace, cl1() runs on it, and the
+ * results are copied out. The tableau is zeroed completely first, so a call
+ * gives bit for bit the result of cl1() on the same zero padded Q.
+ * ========================================================================== */
+
+/**
+ * Copies the rows x n matrix M and the right hand side v into rows
+ * row0 .. row0+rows-1 of the column-major tableau q (columns 0..n-1 and n).
+ */
+static void cl1_copy_rows(real *q, size_t qrows, int row0, int n,
+                          const real *M, const real *v, int rows,
+                          cl1_layout_t layout)
+{
+    int i, j;
+
+    for (j = 0; j < n; ++j)
+    {
+        real *dst = q + (size_t)row0 + (size_t)j * qrows;
+
+        if (layout == CL1_ROW_MAJOR)
+        {
+            for (i = 0; i < rows; ++i)
+            {
+                dst[i] = M[(size_t)i * (size_t)n + (size_t)j];
+            }
+        }
+        else
+        {
+            for (i = 0; i < rows; ++i)
+            {
+                dst[i] = M[(size_t)i + (size_t)j * (size_t)rows];
+            }
+        }
+    }
+    for (i = 0; i < rows; ++i)
+    {
+        q[(size_t)(row0 + i) + (size_t)n * qrows] = v[i];
+    }
+}
+
+cl1_result_t cl1_solve(int k, int l, int m, int n,
+                       const real *A, const real *b,
+                       const real *C, const real *d,
+                       const real *E, const real *f,
+                       cl1_layout_t layout,
+                       real tolerance, int max_iter,
+                       real *x, real *res,
+                       real *error, int *iterations,
+                       real *work, size_t work_len,
+                       int *iwork, size_t iwork_len)
+{
+    int    klmd, klm2d, nklmd, n2d;
+    int    kode = 0;
+    int    iter;
+    real   err  = 0;
+    size_t qsize, i;
+    real   *q, *x2, *r, *cu;
+    int    *iu, *s;
+
+    /* --- argument checks, before anything is written --- */
+    if (k < 1 || n < 1 || l < 0 || m < 0 ||
+        (long long)k + l + m + n + 2 > INT_MAX)
+    {
+        return CL1_MATRIX_DIM_INVALID;
+    }
+    if (A == NULL || b == NULL || x == NULL ||
+        (l > 0 && (C == NULL || d == NULL)) ||
+        (m > 0 && (E == NULL || f == NULL)) ||
+        (layout != CL1_COL_MAJOR && layout != CL1_ROW_MAJOR))
+    {
+        return CL1_INVALID_ARGUMENT;
+    }
+
+    klmd  = k + l + m;
+    klm2d = klmd + 2;
+    nklmd = n + klmd + 2;
+    n2d   = n + 2;
+
+    /* CL1_WORK_LEN() must not wrap around (only conceivable with a 32 bit
+       size_t), or the workspace check below would pass a too small buffer.
+       Each of its terms is at most klm2d*n2d (a + b <= a*b for a, b >= 2),
+       so it stays below 5*klm2d*n2d; the margin here is 8. */
+    if ((size_t)klm2d > SIZE_MAX / 8 / (size_t)n2d)
+    {
+        return CL1_MATRIX_DIM_INVALID;
+    }
+    if (work == NULL || iwork == NULL ||
+        work_len  < CL1_WORK_LEN(k, l, m, n) ||
+        iwork_len < CL1_IWORK_LEN(k, l, m, n))
+    {
+        return CL1_WORKSPACE_TOO_SMALL;
+    }
+
+    /* --- carve the arrays of Algorithm 552 out of the workspace --- */
+    qsize = (size_t)klm2d * (size_t)n2d;
+    q  = work;
+    x2 = q  + qsize;
+    r  = x2 + n2d;
+    cu = r  + klmd;
+    iu = iwork;
+    s  = iu + 2 * (size_t)nklmd;
+
+    for (i = 0; i < CL1_WORK_LEN(k, l, m, n); ++i)
+    {
+        work[i] = 0;
+    }
+    for (i = 0; i < CL1_IWORK_LEN(k, l, m, n); ++i)
+    {
+        iwork[i] = 0;
+    }
+
+    /*     A b
+       Q = C d
+           E f   */
+    cl1_copy_rows(q, (size_t)klm2d, 0, n, A, b, k, layout);
+    if (l > 0)
+    {
+        cl1_copy_rows(q, (size_t)klm2d, k, n, C, d, l, layout);
+    }
+    if (m > 0)
+    {
+        cl1_copy_rows(q, (size_t)klm2d, k + l, n, E, f, m, layout);
+    }
+
+    if (tolerance <= 0)
+    {
+        tolerance = (real)CL1_DEFAULT_TOL;
+    }
+    iter = (max_iter > 0) ? max_iter : 10 * klmd;
+
+    cl1(k, l, m, n, klmd, klm2d, nklmd, n2d,
+        q, &kode, tolerance, &iter, x2, r, &err, cu, iu, s);
+
+    for (i = 0; i < (size_t)n; ++i)
+    {
+        x[i] = x2[i];
+    }
+    if (res != NULL)
+    {
+        for (i = 0; i < (size_t)klmd; ++i)
+        {
+            res[i] = r[i];
+        }
+    }
+    if (error != NULL)
+    {
+        *error = err;
+    }
+    if (iterations != NULL)
+    {
+        *iterations = iter;
+    }
+
+    return (cl1_result_t)kode;
+}
+
 #undef TAB
 #undef COST_POS
 #undef COST_NEG
 #undef ART_POS
 #undef ART_NEG
-
-#ifndef MATLAB_MEX_FILE
-void cl1_c_float(int k, int l, int m, int n,
-                 int klmd, int klm2d, int nklmd, int n2d, float *q,
-                 int *kode, float toler, int *iter, float *x,
-                 float *res, float *error, float *cu, int *iu, int *s)
-{
-    cl1<float>(k, l, m, n, klmd, klm2d, nklmd, n2d,
-               q, kode, toler, iter, x, res, error, cu, iu, s);
-}
-
-void cl1_c_double(int k, int l, int m, int n,
-                  int klmd, int klm2d, int nklmd, int n2d, double *q,
-                  int *kode, double toler, int *iter, double *x,
-                  double *res, double *error, double *cu, int *iu, int *s)
-{
-    cl1<double>(k, l, m, n, klmd, klm2d, nklmd, n2d,
-                q, kode, toler, iter, x, res, error, cu, iu, s);
-}
-#endif
-
-/******************************************************************************
- * EIGEN MATH LIBRARY INTERFACE (optional)
- ******************************************************************************/
-
-#ifndef MATLAB_MEX_FILE
-
-#ifdef ENABLE_EIGEN_CPP_INTERFACE
-template <typename T>
-static cl1_result_t cl1_eigen(
-    const Matrix<T, Dynamic, Dynamic>& A,
-    const Matrix<T, Dynamic, 1>& B,
-    Matrix<T, Dynamic, 1>& X,
-    const Matrix<T, Dynamic, Dynamic>* C,
-    const Matrix<T, Dynamic, 1>* D,
-    const Matrix<T, Dynamic, Dynamic>* E,
-    const Matrix<T, Dynamic, 1>* F,
-    T tolerance,
-    int maxiter,
-    Matrix<T, Dynamic, 1>* residuals)
-{
-    if (tolerance <= 0)
-    {
-        if (sizeof(T) == sizeof(float))
-        {
-            tolerance = (T)DEFAULT_TOLERANCE_FLOAT;
-        }
-        else
-        {
-            tolerance = (T)DEFAULT_TOLERANCE;
-        }
-    }
-
-    const int k = (int)A.rows();
-    const int n = (int)A.cols();
-    const int l = (C && D) ? (int)C->rows() : 0;
-    const int m = (E && F) ? (int)E->rows() : 0;
-    const int klmd = k + l + m;
-    const int klm2d = k + l + m + 2;
-    const int nklmd = n + k + l + m + 2;
-    const int n2d = n + 2;
-
-    if ((k < 1) || (n < 1) || (B.rows() != k))
-    {
-        return CL1_MATRIX_DIM_INVALID;
-    }
-    if (C && D)
-    {
-        if (C->rows() != D->rows() || C->rows() < 1 ||
-            C->cols() != n || D->cols() != 1)
-        {
-            return CL1_MATRIX_DIM_INVALID;
-        }
-    }
-    if (E && F)
-    {
-        if (E->rows() != F->rows() || E->rows() < 1 ||
-            E->cols() != n || F->cols() != 1)
-        {
-            return CL1_MATRIX_DIM_INVALID;
-        }
-    }
-
-    if (maxiter <= 0)
-    {
-        maxiter = 10*(k+l+m); /* default max. iterations */
-    }
-
-    Matrix<T, Dynamic, Dynamic> Q(klm2d, n2d);
-    Matrix<T, Dynamic, Dynamic> X2d(n2d, 1); /* unknown vector for cl1() */
-
-    Q.setZero();
-    Q.block(0,   0, k, n) = A;
-    Q.block(0,   n, k, 1) = B;
-    if (C && D)
-    {
-        Q.block(k, 0, l, n) = *C;
-        Q.block(k, n, l, 1) = *D;
-    }
-    if (E && F)
-    {
-        Q.block(k + l, 0, m, n) = *E;
-        Q.block(k + l, n, m, 1) = *F;
-    }
-
-    Matrix<T, Dynamic, Dynamic> R(klmd, 1); /* residuals */
-    Matrix<T, 2, Dynamic> CU(2, nklmd);
-    Matrix<int, 2, Dynamic> IU(2, nklmd);
-    Matrix<int, Dynamic, 1> S(klmd, 1);
-
-    X2d.setZero();
-    R.setZero();
-    CU.setZero();
-    IU.setZero();
-    S.setZero();
-
-    int kode = 0;
-    T error;
-
-    cl1<T>(k,
-           l,
-           m,
-           n,
-           klmd,
-           klm2d,
-           nklmd,
-           n2d,
-           Q.data(),
-           &kode,
-           tolerance,
-           &maxiter,
-           X2d.data(),
-           R.data(),
-           &error,
-           CU.data(),
-           IU.data(),
-           S.data());
-
-    if (residuals)
-    {
-        *residuals = R;
-    }
-    X = X2d.block(0, 0, n, 1);
-
-    return (cl1_result_t)kode;
-}
-
-cl1_result_t cl1_float(
-    const Eigen::Matrix<float, Eigen::Dynamic, Eigen::Dynamic>& A,
-    const Eigen::Matrix<float, Eigen::Dynamic, 1>& B,
-    Eigen::Matrix<float, Eigen::Dynamic, 1>& X,
-    const Eigen::Matrix<float, Eigen::Dynamic, Eigen::Dynamic>* C,
-    const Eigen::Matrix<float, Eigen::Dynamic, 1>* D,
-    const Eigen::Matrix<float, Eigen::Dynamic, Eigen::Dynamic>* E,
-    const Eigen::Matrix<float, Eigen::Dynamic, 1>* F,
-    float tolerance,
-    int maxiter,
-    Eigen::Matrix<float, Eigen::Dynamic, 1>* residuals)
-{
-    return cl1_eigen<float>(A, B, X, C, D, E, F, tolerance, maxiter, residuals);
-}
-
-cl1_result_t cl1_double(
-    const Matrix<double, Dynamic, Dynamic>& A,
-    const Matrix<double, Dynamic, 1>& B,
-    Matrix<double, Dynamic, 1>& X,
-    const Matrix<double, Dynamic, Dynamic>* C,
-    const Matrix<double, Dynamic, 1>* D,
-    const Matrix<double, Dynamic, Dynamic>* E,
-    const Matrix<double, Dynamic, 1>* F,
-    double tolerance,
-    int maxiter,
-    Matrix<double, Dynamic, 1>* residuals)
-{
-    return cl1_eigen<double>(A, B, X, C, D, E, F, tolerance, maxiter, residuals);
-}
-#endif /* ENABLE_EIGEN_CPP_INTERFACE */
-
-#endif
-
-/******************************************************************************
- * MATLAB MEX INTERFACE (optional)
- ******************************************************************************/
-
-#ifdef MATLAB_MEX_FILE
-
-/* Helper function to copy matrix "in" to matrix "out"
- * at position out_pos_m,n.
- *
- * MATLAB syntax would be:
- * out(out_pos_m:out_pos_m+in_m, out_pos_n:out_pos_n+in_n) = in;
- *
- * in: input matrix
- * in_m: number of rows in "in"
- * in_n: number of columns in "in"
- * out: pointer to output matrix
- * out_m: number of rows in "out"
- * out_n: number of columns in "out"
- * out_pos_m: target location in out
- * out_pos_n: target location in out
- */
-static void copymatrix(const double* in, int in_m, int in_n,
-                       double* out, int out_m, int out_n,
-                       int out_pos_m, int out_pos_n)
-{
-    if (in_m == 0 || in_n == 0 || in == NULL)
-    {
-        return; /* ignore empty input matrices */
-    }
-
-    /* don't ignore broken input */
-    if (out_pos_m + in_m > out_m || out_pos_n + in_n > out_n ||
-        in_m > out_m || in_n > out_n || in_m < 0 || in_n < 0)
-    {
-        mexErrMsgIdAndTxt("JanZwiener:cl1norm:dimension",
-                          "Matrix size mismatch");
-        return;
-    }
-
-    int i, j;
-    for (j=0;j<in_n;j++) /* for each column */
-    {
-        for (i=0;i<in_m;i++) /* for each row */
-        {
-            MAT(out, i+out_pos_m+1, j+out_pos_n+1, out_m, out_n) =
-                MAT(in, i+1, j+1, in_m, in_n);
-        }
-    }
-}
-
-/* The gateway function */
-void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
-{
-    const int min_input = 2;
-    real toler = (real)DEFAULT_TOLERANCE;
-    int kode = 0; /* return value from cl1() function */
-    int iter; /* max iterations for cl1.  */
-    real err; /* minimum sum of residuals */
-    int i;
-
-    // 3 arguments are not valid (if C is given, D is also required).
-    // 5 arguments are not valid (if E is given, F is also required).
-    if(nrhs < min_input || nrhs == 3 || nrhs == 5) {
-        mexErrMsgIdAndTxt(
-        "JanZwiener:cl1norm:nrhs",
-        "Linear Programming Simplex Solver.\n"
-        "Usage: [x, res, info] = cl1norm(A, B, C, D, E, F, tol, maxiter);\n"
-        "\n"
-        "Input: A, B, C (optional), D (optional),"
-        " E (optional), F (optional),\n"
-        "tolerance (optional), maxiter (optional).\n"
-        "A*x = B, C*x = D, E*x <= F\n"
-        "C and D can be empty matrices [] and/or E and F"
-        " can be empty matrices [].\n"
-        "tolerance: A small positive tolerance. Default: 1e-9.\n"
-        "maxiter: Maximum number of iterations for the algorithm.\n"
-        "Output: x, residuals (optional), simplexinfo (optional)\n"
-        "simplexinfo(1): 0 - optimal solution found. >=1 no solution found.\n"
-        "simplexinfo(2): Minimum sum of absolute values of the residuals.\n"
-        "simplexinfo(3): Number of simplex iterations.\n"
-        "");
-    }
-
-    if(nlhs < 1) {
-        mexErrMsgIdAndTxt("JanZwiener:cl1norm:nlhs",
-                          "One output required.");
-    }
-
-    /* make sure the input arguments are real */
-    for (i=0;i<nrhs;i++)
-    {
-        if( !mxIsDouble(prhs[i]) || mxIsComplex(prhs[i]) )
-        {
-            mexErrMsgIdAndTxt("JanZwiener:cl1norm:notReal",
-                              "Input must be real.");
-        }
-    }
-
-    const mxArray* mA = prhs[0];
-    const mxArray* mB = prhs[1];
-    const mxArray* mC = (nrhs >= 4) ? prhs[2] : NULL;
-    const mxArray* mD = (nrhs >= 4) ? prhs[3] : NULL;
-    const mxArray* mE = (nrhs >= 6) ? prhs[4] : NULL;
-    const mxArray* mF = (nrhs >= 6) ? prhs[5] : NULL;
-
-    int k = (int)mxGetM(mA);
-    int n = (int)mxGetN(mA);
-    int l = 0;
-    int m = 0;
-
-    if (nrhs >= 4)
-    {
-        l = (int)mxGetM(mC);
-    }
-    if (nrhs >= 6)
-    {
-        m = (int)mxGetM(mE);
-    }
-    if (nrhs >= 7)
-    {
-        toler = mxGetPr(prhs[6])[0];
-    }
-    if (nrhs >= 8)
-    {
-        iter = (int)mxGetPr(prhs[7])[0];
-    }
-    else
-    {
-        iter = 10*(k+l+m); /* default max. iterations */
-    }
-
-    const int klmd = k + l + m;
-    const int klm2d = k + l + m + 2;
-    const int nklmd = n + k + l + m + 2;
-    const int n2d = n + 2;
-
-    if (k < 1 || n < 1)
-    {
-        mexErrMsgIdAndTxt("JanZwiener:cl1norm:dimension",
-                          "Matrix A empty.");
-    }
-
-    if ((int)mxGetM(mB) != k ||
-        (int)mxGetN(mB) != 1)
-    {
-        mexErrMsgIdAndTxt("JanZwiener:cl1norm:dimension",
-                          "B matrix dimension does not match A matrix.");
-    }
-
-    if (l > 0)
-    {
-        if ((int)mxGetN(mC) != n ||
-            (int)mxGetM(mD) != l ||
-            (int)mxGetN(mD) != 1)
-        {
-            mexErrMsgIdAndTxt("JanZwiener:cl1norm:dimension",
-                              "Input dimension mismatch.");
-        }
-    }
-
-    if (m > 0)
-    {
-        if ((int)mxGetN(mE) != n ||
-            (int)mxGetM(mF) != m)
-        {
-            mexErrMsgIdAndTxt("JanZwiener:cl1norm:dimension",
-                              "Input dimension mismatch.");
-        }
-    }
-
-    // prepare input data
-    mxArray* mQ      = mxCreateDoubleMatrix(klm2d, n2d,   mxREAL);
-    mxArray* mX      = mxCreateDoubleMatrix(n2d,   1,     mxREAL);
-    mxArray* mXsmall = mxCreateDoubleMatrix(n,     1,     mxREAL);
-    mxArray* mRES    = mxCreateDoubleMatrix(klmd,  1,     mxREAL);
-    mxArray* mCU     = mxCreateDoubleMatrix(2,     nklmd, mxREAL);
-    int* AUI         = (int*)mxMalloc(2*nklmd*sizeof(int));
-    int* outS        = (int*)mxMalloc(klmd*sizeof(int));
-    double* AQ       = mxGetPr(mQ);
-    double* AX       = mxGetPr(mX);
-    double* AXsmall  = mxGetPr(mXsmall);
-    double* ARES     = mxGetPr(mRES);
-    double* ACU      = mxGetPr(mCU);
-    const double* AA = mxGetPr(mA);
-    const double* AB = mxGetPr(mB);
-    const double* AC = mC ? mxGetPr(mC) : NULL;
-    const double* AD = mD ? mxGetPr(mD) : NULL;
-    const double* AE = mE ? mxGetPr(mE) : NULL;
-    const double* AF = mF ? mxGetPr(mF) : NULL;
-
-    // copy all the input matrices in the big Q matrix.
-    //     +------+
-    // Q = | A B  |
-    //     | C D  |
-    //     | E F  |
-    //     |      |
-    //     +------+
-    copymatrix(AA, k, n, AQ, klm2d, n2d, 0,   0);
-    copymatrix(AB, k, 1, AQ, klm2d, n2d, 0,   n);
-    copymatrix(AC, l, n, AQ, klm2d, n2d, k,   0);
-    copymatrix(AD, l, 1, AQ, klm2d, n2d, k,   n);
-    copymatrix(AE, m, n, AQ, klm2d, n2d, k+l, 0);
-    copymatrix(AF, m, 1, AQ, klm2d, n2d, k+l, n);
-
-    // actual calculation
-    cl1(k, l, m, n, klmd, klm2d, nklmd, n2d,
-        AQ, &kode, toler, &iter, AX, ARES, &err, ACU, AUI, outS);
-
-    /* X has additional fields for the cl1 function. we only need
-     * the first n-values */
-    copymatrix(AX, n, 1, AXsmall, n, 1, 0, 0);
-    plhs[0] = mXsmall;
-
-    /* return residuals? */
-    if (nlhs > 1)
-    {
-        plhs[1] = mRES;
-    }
-    else
-    {
-        mxDestroyArray(mRES);
-    }
-
-    /* return dbg info? */
-    if (nlhs > 2)
-    {
-        mxArray* mSIMPLEXINFO = mxCreateDoubleMatrix(3, 1, mxREAL);
-        double* ASIMPLEXINFO  = mxGetPr(mSIMPLEXINFO);
-        ASIMPLEXINFO[0] = (double)kode;
-        ASIMPLEXINFO[1] = (double)err;
-        ASIMPLEXINFO[2] = (double)iter;
-
-        plhs[2] = mSIMPLEXINFO;
-    }
-
-    // cleanup
-    mxDestroyArray(mX);
-    mxDestroyArray(mQ);
-    mxDestroyArray(mCU);
-    mxFree(AUI);
-    mxFree(outS);
-}
-
-#endif /* MATLAB_MEX_FILE */
-
-/* @} */
+#undef cl1
+#undef cl1_extract_solution
+#undef cl1_solve
+#undef cl1_copy_rows

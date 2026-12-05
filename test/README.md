@@ -1,13 +1,15 @@
 cl1norm test suite
 ==================
 
-Unit tests for `src/cl1norm.cpp` with an optional gcov/gcovr code coverage
-report.
+Unit tests for the cl1norm solver (`src/cl1norm.c`) and its Eigen wrapper
+(`src/cl1norm_eigen.cpp`) with an optional gcov/gcovr code coverage report.
 
 Requirements
 ------------
 
-* a C++ compiler (`g++`, tested with MinGW-w64 GCC 14 and GCC on Linux)
+* a C and a C++ compiler (`gcc`/`g++` or `clang`/`clang++`, tested with
+  MinGW-w64 GCC 14, GCC and clang on Linux, clang on macOS). The C compiler
+  follows `CXX` unless `CC` is set explicitly.
 * GNU make and a POSIX shell (on Windows: Git Bash or MSYS2)
 * for the coverage report: `gcov` (ships with GCC) and
   [`gcovr`](https://gcovr.com/) (`pip install gcovr`)
@@ -23,8 +25,10 @@ Running
 -------
 
     cd test
-    make              # build and run all tests
+    make              # build and run all tests (twice, see below)
+    make test-dacc    # only the run with -DCL1_FLOAT_DOUBLE_ACCUMULATOR (part of make)
     make coverage     # build instrumented, run, write coverage/
+    make ccheck       # strict C99 build of the core + pure C smoke test (part of make)
     make mexcheck     # type check the MATLAB mex glue (runs as part of make)
     make sanitize     # run under ASan/UBSan (Linux/macOS, see below)
     make update-eigen # refresh the vendored Eigen subset (needs network)
@@ -50,8 +54,10 @@ Layout
 | `reference/`              | frozen pre-refactoring cl1(), the diff oracle     |
 | `run_tests.sh`            | runs the binary, turns silent failures into errors|
 | `mexstub/mex.h`           | stub MEX API, lets the mex glue be type checked   |
+| `c_smoke.c`               | pure C build check: C compiler only, no heap      |
 | `third_party/eigen/`      | vendored Eigen subset (see its README)            |
 | `test_c_interface.cpp`    | tests for `cl1_c_double()` / `cl1_c_float()`      |
+| `test_solve_interface.cpp`| tests for `cl1_solve_double()` / `cl1_solve_float()` |
 | `test_eigen_interface.cpp`| tests for `cl1_double()` / `cl1_float()`          |
 
 What is tested
@@ -70,13 +76,27 @@ What is tested
   (every dimension check of the Eigen wrapper)
 * default vs. explicitly supplied tolerance and iteration limit
 * that repeated calls do not influence each other
+* `cl1_solve_*()`: bit identical to `cl1_c_*()` on the hand packed tableau
+  (randomized corpus), row-major bit identical to column-major, const inputs,
+  optional outputs, defaults, workspace bounds and every argument check
 
 The differential test
 ---------------------
 
 `reference/cl1_reference_impl.cpp` is a mechanically extracted, frozen copy of
 the f2c translated `cl1()` as it was before the solver was restructured. It is
-compiled into the test binary and never modified.
+compiled into the test binary and not modified, with one exception: the type
+of its accumulator, a hard coded `double` in the original, is a template
+parameter that defaults to `double`. The original entry points compile to
+the same code as before; `cl1_reference_float_float_acc()` is the oracle for
+the float solver, which accumulates in float unless the core is built with
+`CL1_FLOAT_DOUBLE_ACCUMULATOR`.
+
+`make` therefore runs the suite twice: once with the default core, once with
+core and tests built with `-DCL1_FLOAT_DOUBLE_ACCUMULATOR`
+(`build/dacc/`, only its summary line is printed). The differential test
+picks the oracle that matches, so both float variants are compared bit for
+bit.
 
 `test_differential.cpp` runs both implementations over a large randomized
 corpus -- rank deficient and duplicated rows, zero rows, exact ties in the
@@ -118,7 +138,7 @@ so a failure is always reproducible.
 Using it as a regression suite
 ------------------------------
 
-The suite is built to survive a restructuring of `cl1norm.cpp` without
+The suite is built to survive a restructuring of the solver without
 needing to be rewritten:
 
 * **Results are checked against an independent oracle, not against golden
@@ -139,7 +159,7 @@ needing to be rewritten:
   Windows does not ship those runtimes.
 
 This was measured, not assumed: ten plausible refactoring slips were injected
-into `cl1norm.cpp` (off-by-one loop bounds, flipped comparison operators, a
+into the solver (off-by-one loop bounds, flipped comparison operators, a
 lost sign, a changed tie-break) and the suite was run against each. Every
 mutant that changes observable behaviour is caught. The ones that survive are
 equivalent mutants — for example negating a row whose right hand side is zero
@@ -164,10 +184,11 @@ Coverage
 * `index.html` — annotated source, line by line
 * `coverage.xml` — Cobertura XML for CI
 
-Only `src/cl1norm.cpp` is reported; the test code and Eigen are filtered out.
-The MATLAB mex entry points (`mexFunction()`, `copymatrix()`) sit behind
-`#ifdef MATLAB_MEX_FILE` and are not part of this build, so they do not
-appear in the report. `make mexcheck` at least type checks them.
+Only the library is reported (`src/cl1norm.c`, the kernel in
+`src/cl1norm_impl.inc` and `src/cl1norm_eigen.cpp`); the test code and Eigen
+are filtered out. The MATLAB gateway `src/cl1norm_mex.c` is not part of this
+build, so it does not appear in the report. `make mexcheck` at least type
+checks it.
 
 Current status: **99.8% line / 87.6% branch coverage**. The single uncovered
 line is the `printf()` inside `DBGCHECK()`, an internal assertion that only

@@ -41,6 +41,9 @@ static void cl1_ref_dispatch(const int *k, const int *l, const int *m,
                          iter, x, res, error, cu, iu, s);
 }
 
+/* The float solver accumulates its row sums in float unless the core is
+   built with CL1_FLOAT_DOUBLE_ACCUMULATOR; the test binary has to be built
+   with the same setting (see the Makefile) to pick the matching oracle. */
 static void cl1_ref_dispatch(const int *k, const int *l, const int *m,
                              const int *n, const int *klmd, const int *klm2d,
                              const int *nklmd, const int *n2d, float *q,
@@ -48,8 +51,13 @@ static void cl1_ref_dispatch(const int *k, const int *l, const int *m,
                              float *x, float *res, float *error,
                              float *cu, int *iu, int *s)
 {
+#ifdef CL1_FLOAT_DOUBLE_ACCUMULATOR
     cl1_reference_float(k, l, m, n, klmd, klm2d, nklmd, n2d, q, kode, toler,
                         iter, x, res, error, cu, iu, s);
+#else
+    cl1_reference_float_float_acc(k, l, m, n, klmd, klm2d, nklmd, n2d, q, kode,
+                                  toler, iter, x, res, error, cu, iu, s);
+#endif
 }
 
 /* ------------------------------------------------------------------------ */

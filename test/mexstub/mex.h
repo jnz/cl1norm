@@ -2,15 +2,14 @@
  * @file mex.h
  *
  * Minimal stub of the MATLAB MEX API -- just enough of it to type check the
- * mexFunction() glue in src/cl1norm.cpp without having MATLAB installed.
+ * mexFunction() glue in src/cl1norm_mex.c without having MATLAB installed.
  *
  * This is NOT an implementation. It exists so that `make mexcheck` compiles
- * the `#ifdef MATLAB_MEX_FILE` half of cl1norm.cpp, which the normal test
- * build never sees. Without it a change to the internal cl1() signature can
- * silently break the mex build, and nothing notices until someone runs `mex`
- * in MATLAB.
+ * cl1norm_mex.c, which the normal test build never sees. Without it a change
+ * to the C interface can silently break the mex build, and nothing notices
+ * until someone runs `mex` in MATLAB.
  *
- * Only the declarations that cl1norm.cpp actually uses are here. If the glue
+ * Only the declarations that cl1norm_mex.c actually uses are here. If the glue
  * starts using more of the MEX API, add it below.
  */
 

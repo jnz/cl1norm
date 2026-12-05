@@ -1,34 +1,11 @@
 CL1NORM: Simplex L1 Solver Function
------------------------------------
+===================================
 
 [![tests](https://github.com/jnz/cl1norm/actions/workflows/tests.yml/badge.svg)](https://github.com/jnz/cl1norm/actions/workflows/tests.yml)
 
-Based on the extremely well done and valuable work of Barrodale and Roberts:
 
-    I. Barrodale and F. D. K. Roberts. 1980.
-    Algorithm 552:
-    Solution of the Constrained L1 Linear Approximation Problem [F4].
-    ACM Trans. Math. Softw. 6, 2 (June 1980), 231-235.
-    https://doi.org/10.1145/355887.355896
-
-The algorithm implemented by that FORTRAN code is derived in:
-
-    I. Barrodale and F. D. K. Roberts. 1978.
-    An Efficient Algorithm for Discrete l1 Linear Approximation
-    with Linear Constraints.
-    SIAM J. Numer. Anal. 15, 3 (June 1978), 603-611.
-    https://doi.org/10.1137/0715040
-
-and goes back to the unconstrained version in:
-
-    I. Barrodale and F. D. K. Roberts. 1973.
-    An Improved Algorithm for Discrete l1 Linear Approximation.
-    SIAM J. Numer. Anal. 10, 5 (October 1973), 839-848.
-    https://doi.org/10.1137/0710069
-
-This module, written in C (with a C++ wrapper), is compiled to a MATLAB
-.mex module `cl1norm` to solve linear programming problems in the following
-form:
+This module, written in C (with a C++ wrapper and a MATLAB interface), solves
+linear programming problems in the following form:
 
     A*x = b
 
@@ -55,35 +32,140 @@ The vector **x** is then calculated by the `cl1norm` function:
 
     x = cl1norm(A, b, C, d, E, f);
 
+Based on the extremely well done and valuable work of Barrodale
+and Roberts:
+
+    I. Barrodale and F. D. K. Roberts. 1980.
+    Algorithm 552:
+    Solution of the Constrained L1 Linear Approximation Problem [F4].
+    ACM Trans. Math. Softw. 6, 2 (June 1980), 231-235.
+    https://doi.org/10.1145/355887.355896
+
+The algorithm implemented by that FORTRAN code is derived in:
+
+    I. Barrodale and F. D. K. Roberts. 1978.
+    An Efficient Algorithm for Discrete l1 Linear Approximation
+    with Linear Constraints.
+    SIAM J. Numer. Anal. 15, 3 (June 1978), 603-611.
+    https://doi.org/10.1137/0715040
+
+and goes back to the unconstrained version in:
+
+    I. Barrodale and F. D. K. Roberts. 1973.
+    An Improved Algorithm for Discrete l1 Linear Approximation.
+    SIAM J. Numer. Anal. 10, 5 (October 1973), 839-848.
+    https://doi.org/10.1137/0710069
+
 Speed
 -----
 
-Solving some linear programming problems can be challenging in terms of
-worst-case execution time (WCET) and numerical stability. This algorithm might
-not be suitable for every application. In my experience though the algorithm is
-very solid and fast for quite a wide range of use cases.
+### Benchmark: PC
 
-A single data point on the performance on my desktop computer, comparing
-MATLAB's `quadprog` vs. `cl1norm`:
+cl1norm compared with other L1 solvers: *k* observations, *n* unknowns, every 7th observation
+a gross outlier, *l* equality and *m* inequality constraints. Single
+threaded on one P-core of an Intel Raptor Lake i5 CPU, median of repeated runs.
 
-Solving a Model Predictive Control (MPC) problem with MATLAB's
-`quadprog` (Quadratic Programming) takes about 1 ms:
+Example: `constr 50x5 l2 m10` is k = 50, n = 5, l = 2, m = 10.
 
-    Elapsed time is 0.001047 seconds.
+| problem (k x n)       | cl1norm | HiGHS simplex | HiGHS IPM | ECOS    | Clarabel | statsmodels |
+|-----------------------|--------:|--------------:|----------:|--------:|---------:|------------:|
+| fit 20x2              |  2.6 µs |       0.15 ms |   0.30 ms |   44 µs |    81 µs |     0.62 ms |
+| fit 50x5              |  7.4 µs |       0.39 ms |   0.73 ms | 0.18 ms |  0.27 ms |     1.20 ms |
+| fit 100x10            |   46 µs |       1.21 ms |   2.12 ms | 0.59 ms |  0.91 ms |     2.20 ms |
+| fit 200x10            | 0.13 ms |       2.93 ms |   4.10 ms | 1.26 ms |  2.00 ms |     3.28 ms |
+| constr 50x5 l2 m10    |  7.9 µs |       0.55 ms |   0.91 ms | 0.22 ms |  0.29 ms |           – |
+| constr 100x10 l3 m20  |   61 µs |       1.58 ms |   2.50 ms | 0.80 ms |  0.98 ms |           – |
+| fit 1000x5            | 0.66 ms |       27.6 ms |   16.4 ms | 5.14 ms |  6.24 ms |     3.50 ms |
+| fit 10000x5           | 46.9 ms |       1985 ms |    270 ms | 64.7 ms |  81.8 ms |     13.3 ms |
+| fit 1000x20           | 2.72 ms |       54.5 ms |   49.6 ms | 17.7 ms |  23.8 ms |     11.3 ms |
+| fit 10000x20          |  108 ms |       3713 ms |    896 ms |  278 ms |   330 ms |     29.1 ms |
+| constr 2000x10 l3 m20 | 3.92 ms |        117 ms |   61.7 ms | 18.2 ms |  22.9 ms |           – |
 
-Solving the same MPC problem with `cl1norm` (Linear Programming) with the same
-prediction horizon:
+* HiGHS 1.16, ECOS 2.0, Clarabel 0.11, statsmodels 0.15.
+* For small and medium problems cl1norm is 10 to 30 times faster than the
+  fastest general LP solver. Its run time grows almost with k² though, that of
+  the interior point methods about linearly with k: at k = 10000 ECOS is
+  close (n = 5) and the approximate IRLS of statsmodels is faster from about
+  k = 5000 on. This matches the classic result of Portnoy and Koenker that
+  the Barrodale-Roberts simplex is hard to beat up to a few thousand
+  observations, and interior point methods win for large problems:
 
-    Elapsed time is 0.000012 seconds.
+      S. Portnoy and R. Koenker. 1997.
+      The Gaussian Hare and the Laplacian Tortoise: Computability of
+      Squared-Error versus Absolute-Error Estimators.
+      Statistical Science 12, 4 (1997), 279-300.
+      https://doi.org/10.1214/ss/1030037960
 
-Re-build MATLAB Mex file:
--------------------------
+Accuracy, worst case over all problems: the objective `Σ|b - A*x|` relative
+to the best solver, and the largest violation of a constraint:
 
-Pre-compiled binaries for Windows and Linux are available in the build/ folder.
+| solver          | objective gap | constraint violation |
+|-----------------|--------------:|---------------------:|
+| cl1norm         |       2.7e-13 |              1.4e-15 |
+| HiGHS simplex   |       2.7e-13 |              7.4e-15 |
+| HiGHS IPM       |       2.7e-13 |              7.4e-15 |
+| ECOS            |       5.1e-10 |              1.7e-10 |
+| Clarabel        |       4.2e-09 |              1.3e-14 |
+| statsmodels     |       9.6e-08 |                    – |
 
-To re-build from source, type in the MATLAB console:
+The simplex solvers end in a vertex and are exact up to rounding, the interior
+point solvers stop at a tolerance.
 
-    mex -O ./src/cl1norm.cpp
+### Benchmark: Cortex-M4F
+
+The same benchmark on an STM32F429 (Cortex-M4F with single precision FPU, 180
+MHz, flash with ART accelerator), arm-none-eabi-gcc 14.3 `-O2`.  `double` is
+soft-float on this core, `float` runs on the FPU. ECOS is the only solver of
+the PC benchmark that runs on this MCU (but still requires dynamic memory allocation
+with `malloc()`).
+cl1norm solves all problems in a fixed workspace whose size is known at compile
+time, 27 KB for the largest one (200x10, double), 15 KB in float.
+
+| problem (k x n)       | iterations | cl1norm double | cl1norm float | ECOS (double) |
+|-----------------------|-----------:|---------------:|--------------:|--------------:|
+| fit 20x2              |          4 |         1.0 ms |       0.12 ms |         83 ms |
+| fit 50x5              |         12 |        10.0 ms |       0.95 ms |        371 ms |
+| fit 100x5             |         16 |        27.8 ms |       2.70 ms | out of memory |
+| fit 100x10            |         31 |        65.4 ms |       5.84 ms | out of memory |
+| fit 200x10            |         44 |         187 ms |       17.0 ms | out of memory |
+| constr 50x5 l2 m10    |         10 |        9.14 ms |       0.91 ms |        442 ms |
+| constr 100x10 l3 m20  |         34 |        83.3 ms |       7.72 ms | out of memory |
+
+* RAM: cl1norm needs only the workspace of `CL1_WORK_LEN`/`CL1_IWORK_LEN`,
+  e.g. 1.5 KB (double) or 0.9 KB (float) for 20x2, and no heap.
+* Stack: less than 0.5 KB.
+* Flash (`.text`): 3.9 KB for `float` only (`CL1_NO_DOUBLE`) at `-O2`.  ECOS
+  takes 32 KB, plus `malloc()` and more of libgcc and libm.
+
+Source files
+------------
+
+The solver is a `.c` core with optional wrappers on top. Pick what you need:
+
+| file                    | what it is                                         | needed for     |
+|-------------------------|----------------------------------------------------|----------------|
+| `src/cl1norm.h`         | C interface                                        | everyone       |
+| `src/cl1norm.c`         | the solver, one compilation unit                   | everyone       |
+| `src/cl1norm_impl.inc`  | solver kernel, included by `cl1norm.c` (do not compile it separately) | everyone |
+| `src/cl1norm_eigen.h`   | C++ interface for Eigen                            | C++/Eigen      |
+| `src/cl1norm_eigen.cpp` | C++ wrapper                                        | C++/Eigen      |
+| `src/cl1norm_mex.c`     | MATLAB gateway                                     | MATLAB         |
+
+
+MATLAB
+------
+
+### Re-build the MATLAB mex file
+
+Pre-compiled MATLAB `.mex` binaries for Windows and Linux are available in the
+build/ folder.
+
+To re-build from source, type in the MATLAB console (in the repository root):
+
+    mex -O -output cl1norm src/cl1norm_mex.c src/cl1norm.c
+
+The sources are C99. Older MATLAB releases on Linux pass `-ansi` to gcc; if the
+build complains, add `CFLAGS='$CFLAGS -std=c99'` to the `mex` command.
 
 ![gif](doc/mexcompile.gif?raw=1)
 
@@ -91,8 +173,7 @@ On Linux the following script might help to compile the .mex file:
 
     ./mexcompile_linux.sh
 
-Details on the cl1norm(...) MATLAB command
-------------------------------------------
+### Details on the cl1norm(...) MATLAB command
 
     Usage: [x, res, info] = cl1norm(A, B, C, D, E, F, tol, maxiter);
 
@@ -100,37 +181,21 @@ Details on the cl1norm(...) MATLAB command
     tolerance (optional), maxiter (optional).
     A*x = B, C*x = D, E*x <= F
     C and D can be empty matrices [] and/or E and F can be empty matrices [].
-    tolerance: A small positive tolerance. Default: 1e-9.
+    tolerance: A small positive tolerance. Default: 2e-11.
     maxiter: Maximum number of iterations for the algorithm.
     Output: x, residuals (optional), simplexinfo (optional)
     simplexinfo(1): 0 - optimal solution found. >=1 no solution found.
     simplexinfo(2): Minimum sum of absolute values of the residuals.
     simplexinfo(3): Number of simplex iterations.
 
-Tests
------
-
-A unit test suite with a gcov code coverage report is in the `test/` folder:
-
-    cd test
-    make              # build and run all tests
-    make coverage     # same, plus a coverage report in test/coverage/
-
-The tests cover the C interface, the Eigen C++ interface and the constrained
-and unconstrained L1 problem. Small problems are cross checked against an
-independent brute force L1 solver, larger ones are verified for feasibility
-and optimality. See `test/README.md` for details.
-
-No setup is needed: a trimmed Eigen header subset is vendored in
-`test/third_party/eigen`, so the tests build offline. Use your own Eigen with
-`make EIGEN_DIR=/usr/include/eigen3`.
-
 C++ environment
 ---------------
 
 The function can be used in a C++ program with the Eigen math library
-(link: https://eigen.tuxfamily.org/). Only the `Eigen/Core` module is
-required, `cl1norm.h` does not pull in any decomposition module.
+(link: https://eigen.tuxfamily.org/). Include `cl1norm_eigen.h` and add
+`cl1norm.c` and `cl1norm_eigen.cpp` to the build. Only the `Eigen/Core`
+module is required, `cl1norm_eigen.h` does not pull in any decomposition
+module.
 
 For `Eigen::Matrix<double>` the following function can be used:
 
@@ -160,35 +225,81 @@ Note: optional input arguments (C,D,E,F) are handed over as pointers and can be 
 C environment
 -------------
 
-The basic functionality is in the `cl1` function that can be extracted from cl1norm.cpp and
-embedded into a pure C project.
+The solver core is C99 without dynamic memory allocation and without
+dependencies. Just add `cl1norm.c` to the build (keep `cl1norm_impl.inc` next to it) and
+include `cl1norm.h`:
 
-    void cl1(int k, int l, int m, int n,
-             int klmd, int klm2d, int nklmd, int n2d, real *q,
-             int *kode, real toler, int *iter, real *x,
-             real *res, real *error, real *cu, int *iu, int *s)
-    {
-        ...
-    }
+    cl1_result_t cl1_solve_double(int k, int l, int m, int n,
+                                  const double *A, const double *b,  /* k x n, k */
+                                  const double *C, const double *d,  /* l x n, l (NULL if l == 0) */
+                                  const double *E, const double *f,  /* m x n, m (NULL if m == 0) */
+                                  cl1_layout_t layout,               /* CL1_COL_MAJOR or CL1_ROW_MAJOR */
+                                  double tolerance, int max_iter,    /* <= 0: defaults */
+                                  double *x, double *res,            /* res may be NULL */
+                                  double *error, int *iterations,    /* may be NULL */
+                                  double *work, size_t work_len,
+                                  int *iwork, size_t iwork_len);
 
-The published FORTRAN passes every argument by reference, and the f2c translation
-turned each of them into a pointer. Only `kode`, `iter` and `error` are actually
-written, so the read-only scalars are plain values here. Besides being easier to
-read, this lets the compiler keep them in registers: writes through `int *iu` may
-alias a `const int *` argument, which forced a reload of the dimensions inside the
-innermost loops (about 6% fewer instructions at -O2).
+    cl1_result_t cl1_solve_float(...); /* same, with float */
 
-The exported `cl1_c_double()` and `cl1_c_float()` were changed the same way, so
-the signature itself now says what is input and what is written back. Code written
-against the previous, all-pointer signature needs to drop the `&` on the scalars.
+The inputs are not modified. The caller provides the workspace, and its size
+macros are compile time constants, so everything can be allocated statically.
+A row-major C array works directly:
 
-Note that a `real` typedef is used here that can be setup according to project needs, e.g.:
+    const double A[K][N] = { ... };
+    const double b[K]    = { ... };
+    static double work[CL1_WORK_LEN(K, 0, 0, N)];
+    static int    iwork[CL1_IWORK_LEN(K, 0, 0, N)];
+    double x[N];
 
-    typedef double real;
+    cl1_result_t r = cl1_solve_double(K, 0, 0, N, &A[0][0], b,
+                                      NULL, NULL, NULL, NULL, CL1_ROW_MAJOR,
+                                      0, 0, x, NULL, NULL, NULL,
+                                      work, CL1_WORK_LEN(K, 0, 0, N),
+                                      iwork, CL1_IWORK_LEN(K, 0, 0, N));
 
-The **A**, **b**, **C**, **d**, **E** and **f** matrices are collected in a single **q** matrix:
+All parameters and return codes: see `cl1norm.h`.
+
+Compile time options for `cl1norm.c`:
+
+* `CL1_NO_FLOAT` / `CL1_NO_DOUBLE`: leave out the variant not needed
+  (saves flash on embedded targets).
+* `NDEBUG`: removes the internal array bounds check. Recommended for
+  production builds.
+* `CL1_BOUNDS_ERROR(line, row, col)`: called when the bounds check trips.
+  Defaults to `printf()`, can be re-routed.
+* `CL1_FLOAT_DOUBLE_ACCUMULATOR`: the float solver sums in `double` internally,
+  as the original Algorithm 552. Off by default: no measurable gain in
+  accuracy, but slower on FPUs without double support (Cortex-M4F: 10-36 %).
+
+### Low level interface
+
+`cl1_c_double()` / `cl1_c_float()` are Algorithm 552 as published.
+
+    void cl1_c_double(int k, int l, int m, int n,
+                      int klmd, int klm2d, int nklmd, int n2d, double *q,
+                      int *kode, double toler, int *iter, double *x,
+                      double *res, double *error, double *cu, int *iu, int *s);
+
+    void cl1_c_float(...); /* same, with float */
+
+The caller provides every array, the workspace included. The parameters are
+those of the published Algorithm 552 and are documented in `cl1norm.h`.
+
+In the originally published FORTRAN code the **A**, **b**, **C**, **d**, **E**
+and **f** matrices are collected in a single column-major **q** matrix with
+`klm2d` rows and `n2d` columns:
 
         A b
     q = C d
         E f
+
+Tests
+-----
+
+A unit test suite with a gcov code coverage report is in the `test/` folder:
+
+    cd test
+    make              # build and run all tests
+    make coverage     # same, plus a coverage report in test/coverage/
 
