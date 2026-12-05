@@ -9,6 +9,11 @@ rewritten into standard form, cl1norm takes A and b
 directly and solves small and medium problems in a fixed workspace without
 dynamic memory, which makes it ideal for embedded targets.
 
+cl1norm is based on the extremely well done and valuable work of Barrodale
+and Roberts: it is a C implementation of their simplex method for the
+constrained L1 problem, published as ACM Algorithm 552
+([References](#references)).
+
 Ready-to-run examples for C, C++ (Eigen), Python and MATLAB are at the end of
 this page: [Examples](#examples). Python: `pip install cl1norm`.
 
@@ -35,37 +40,13 @@ Optionally linear constraints and linear inequality constraints can be specified
 
     C*x = d
 
-and
+and/or
 
     E*x <= f
 
 The vector **x** is then calculated by the `cl1norm` function:
 
     x = cl1norm(A, b, C, d, E, f);
-
-Based on the extremely well done and valuable work of Barrodale
-and Roberts:
-
-    I. Barrodale and F. D. K. Roberts. 1980.
-    Algorithm 552:
-    Solution of the Constrained L1 Linear Approximation Problem [F4].
-    ACM Trans. Math. Softw. 6, 2 (June 1980), 231-235.
-    https://doi.org/10.1145/355887.355896
-
-The algorithm implemented by that FORTRAN code is derived in:
-
-    I. Barrodale and F. D. K. Roberts. 1978.
-    An Efficient Algorithm for Discrete l1 Linear Approximation
-    with Linear Constraints.
-    SIAM J. Numer. Anal. 15, 3 (June 1978), 603-611.
-    https://doi.org/10.1137/0715040
-
-and goes back to the unconstrained version in:
-
-    I. Barrodale and F. D. K. Roberts. 1973.
-    An Improved Algorithm for Discrete l1 Linear Approximation.
-    SIAM J. Numer. Anal. 10, 5 (October 1973), 839-848.
-    https://doi.org/10.1137/0710069
 
 Problem and matrix dimensions
 -----------------------------
@@ -146,15 +127,10 @@ Run times in milliseconds (ms):
 * HiGHS 1.16, ECOS 2.0, Clarabel 0.11, statsmodels 0.15.
 * For small and medium problems cl1norm is faster than the
   fastest general LP solver (run time grows approx. with k² though).
-  This matches the classic result of Portnoy and Koenker that
-  the Barrodale-Roberts simplex is hard to beat up to a few thousand
-  observations, and interior point methods win for large problems:
-
-      S. Portnoy and R. Koenker. 1997.
-      The Gaussian Hare and the Laplacian Tortoise: Computability of
-      Squared-Error versus Absolute-Error Estimators.
-      Statistical Science 12, 4 (1997), 279-300.
-      https://doi.org/10.1214/ss/1030037960
+  This matches the classic result of Portnoy and Koenker (1997, see
+  [References](#references)) that the Barrodale-Roberts simplex is hard to
+  beat up to a few thousand observations, and interior point methods win for
+  large problems.
 
 ### Benchmark: Embedded ARM Cortex-M4F
 
@@ -558,3 +534,37 @@ $ ./example
 x = 1.2 0.4
 residuals b - A*x: -0.2 -0.1    0  0.1  6.2  0.3  0.4  0.5
 ```
+
+References
+----------
+
+cl1norm is a C translation of the FORTRAN code published as Algorithm 552:
+
+    I. Barrodale and F. D. K. Roberts. 1980.
+    Algorithm 552:
+    Solution of the Constrained L1 Linear Approximation Problem [F4].
+    ACM Trans. Math. Softw. 6, 2 (June 1980), 231-235.
+    https://doi.org/10.1145/355887.355896
+
+The algorithm implemented by that FORTRAN code is derived in:
+
+    I. Barrodale and F. D. K. Roberts. 1978.
+    An Efficient Algorithm for Discrete l1 Linear Approximation
+    with Linear Constraints.
+    SIAM J. Numer. Anal. 15, 3 (June 1978), 603-611.
+    https://doi.org/10.1137/0715040
+
+and goes back to the unconstrained version in:
+
+    I. Barrodale and F. D. K. Roberts. 1973.
+    An Improved Algorithm for Discrete l1 Linear Approximation.
+    SIAM J. Numer. Anal. 10, 5 (October 1973), 839-848.
+    https://doi.org/10.1137/0710069
+
+Simplex versus interior point methods for L1 problems (see [Speed](#speed)):
+
+    S. Portnoy and R. Koenker. 1997.
+    The Gaussian Hare and the Laplacian Tortoise: Computability of
+    Squared-Error versus Absolute-Error Estimators.
+    Statistical Science 12, 4 (1997), 279-300.
+    https://doi.org/10.1214/ss/1030037960
