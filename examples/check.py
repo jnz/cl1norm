@@ -33,7 +33,8 @@ TOL = 1e-9
 
 
 def examples_section(text):
-    m = re.search(r"^Examples\n-+\n(.*?)(?=^\S.*\n-+\n|\Z)", text, re.S | re.M)
+    # the section ends at the next setext heading ("Name" + "----" line)
+    m = re.search(r"^Examples\n-+\n(.*?)(?=^\S[^\n]*\n-+\n|\Z)", text, re.S | re.M)
     if not m:
         sys.exit("check.py: no 'Examples' section in readme.md")
     return m.group(1)
