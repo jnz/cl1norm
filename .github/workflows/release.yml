@@ -5,8 +5,9 @@ name: release
 #
 #   git tag v2.0.0 && git push origin v2.0.0
 #
-# A tag with a hyphen (v2.0.0-rc1) creates a pre-release, e.g. to try this
-# workflow out.
+# A tag with a hyphen (v2.0.0-rc1) publishes a pre-release right away, e.g.
+# to try this workflow out. Any other tag creates a draft: review the
+# generated notes (and add what changed) on GitHub, then publish it.
 #
 # mex.yml builds the module on Linux, Windows and macOS and runs its smoke
 # test; only if all three pass, the release is created with the binaries
@@ -42,7 +43,10 @@ jobs:
         run: |
           ls -l dist
           flags=()
-          case "$TAG" in *-*) flags+=(--prerelease) ;; esac
+          case "$TAG" in
+            *-*) flags+=(--prerelease) ;;
+            *)   flags+=(--draft) ;;
+          esac
           gh release create "$TAG" dist/cl1norm.* \
             --repo "$GITHUB_REPOSITORY" \
             --title "cl1norm $TAG" \
