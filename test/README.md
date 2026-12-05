@@ -54,6 +54,8 @@ Layout
 | `reference/`              | frozen pre-refactoring cl1(), the diff oracle     |
 | `run_tests.sh`            | runs the binary, turns silent failures into errors|
 | `mexstub/mex.h`           | stub MEX API, lets the mex glue be type checked   |
+| `mex/build_cl1norm.m`     | builds the mex module (MATLAB)                    |
+| `mex/test_cl1norm_mex.m`  | smoke test of the built mex module (MATLAB)       |
 | `c_smoke.c`               | pure C build check: C compiler only, no heap      |
 | `third_party/eigen/`      | vendored Eigen subset (see its README)            |
 | `test_c_interface.cpp`    | tests for `cl1_c_double()` / `cl1_c_float()`      |
@@ -170,9 +172,11 @@ What the suite does **not** protect against, and what to keep in mind when
 changing the solver kernel:
 
 * the MATLAB `mexFunction()` entry point is only *compiled* here, never run
-  (see `make mexcheck`): argument parsing, the `nargin`/`nargout` handling
-  and the MATLAB error messages stay untested, so check those in MATLAB
-  after touching the mex layer
+  (see `make mexcheck`). The separate CI workflow `.github/workflows/mex.yml`
+  builds it in MATLAB on Linux, Windows and macOS and runs
+  `mex/test_cl1norm_mex.m` (argument checks, defaults, outputs); locally:
+
+      addpath('test/mex'); build_cl1norm('mex-out'); addpath('mex-out'); test_cl1norm_mex
 
 Coverage
 --------
