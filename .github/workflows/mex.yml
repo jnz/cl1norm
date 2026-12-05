@@ -1,0 +1,73 @@
+name: mex
+
+# Builds the MATLAB mex module on Linux, Windows and macOS, runs a smoke test
+# in MATLAB (test/mex/test_cl1norm_mex.m) and uploads the binaries as build
+# artifacts. Kept apart from tests.yml because installing MATLAB takes a few
+# minutes: it runs when the solver or the mex test changes, or by hand
+# (Actions > mex > Run workflow).
+#
+# matlab-actions/setup-matlab needs no MATLAB license in public repositories.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'test/mex/**'
+      - '.github/workflows/mex.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'test/mex/**'
+      - '.github/workflows/mex.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mex:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux
+            # an older glibc than ubuntu-latest, so the binary also loads on
+            # older distributions
+            os: ubuntu-22.04
+            ext: mexa64
+          - name: windows
+            # Visual Studio 2022: windows-latest has Visual Studio 2026 since
+            # June 2026, which R2023b's mex does not detect as a compiler
+            os: windows-2022
+            ext: mexw64
+          - name: macos
+            os: macos-latest    # Apple silicon
+            ext: mexmaca64
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: matlab-actions/setup-matlab@v2
+        with:
+          # A mex file loads in the release it was built with and in later
+          # ones, so build with an old release. R2023b is the first one with
+          # native Apple silicon support.
+          release: R2023b
+          cache: true
+
+      - name: Build and run the smoke test
+        uses: matlab-actions/run-command@v2
+        with:
+          command: "addpath('test/mex'); build_cl1norm('mex-out'); addpath('mex-out'); test_cl1norm_mex"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cl1norm-${{ matrix.ext }}
+          path: mex-out/cl1norm.${{ matrix.ext }}
+          if-no-files-found: error
