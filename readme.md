@@ -9,6 +9,9 @@ rewritten into standard form, cl1norm takes A and b
 directly and solves small and medium problems in a fixed workspace without
 dynamic memory, which makes it ideal for embedded targets.
 
+Ready-to-run examples for C, C++ (Eigen) and MATLAB are at the end of this
+page: [Examples](#examples).
+
 The solver is written in C (with a C++ wrapper and a MATLAB interface). For
 
     A*x = b
@@ -362,6 +365,10 @@ eight measurements, one of which (the 5th) is a gross outlier. The L1 fit
 ignores the outlier and finds the exact line y = 1 + 0.5·t, least squares would
 be pulled away to y = 1.5 + 0.571·t.
 
+The code is also in the [`examples/`](examples) folder: `make -C examples`
+builds and runs the C and the C++ example. The CI checks that the code and the
+output shown here match these files.
+
 ### MATLAB
 
 ```matlab
@@ -422,7 +429,7 @@ int main(void)
 ```
 
 ```
-$ cc -std=c99 -O2 -Isrc example.c src/cl1norm.c -o example && ./example
+$ cc -std=c99 -O2 -Isrc examples/example.c src/cl1norm.c -o example && ./example
 x = [1, 0.5], sum |res| = 6, 4 iterations
 residual of the outlier: 6
 ```
@@ -475,7 +482,7 @@ int main()
 
 ```
 $ cc  -std=c99   -O2 -c src/cl1norm.c
-$ c++ -std=c++14 -O2 -Isrc -I/usr/include/eigen3 example.cpp src/cl1norm_eigen.cpp cl1norm.o -o example
+$ c++ -std=c++14 -O2 -Isrc -I/usr/include/eigen3 examples/example_eigen.cpp src/cl1norm_eigen.cpp cl1norm.o -o example
 $ ./example
 x = 1.2 0.4
 residuals b - A*x: -0.2 -0.1    0  0.1  6.2  0.3  0.4  0.5

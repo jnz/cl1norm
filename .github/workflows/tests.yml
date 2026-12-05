@@ -44,6 +44,11 @@ jobs:
       - name: Build and run tests
         run: make -C test CXX=${{ matrix.cxx }}
 
+      # the code and the output in the Examples section of readme.md must
+      # match examples/ (python3 is preinstalled on these runners)
+      - name: Build and check the readme examples
+        run: make -C examples check CXX=${{ matrix.cxx }}
+
   # -------------------------------------------------------------------------
   # Windows via MSYS2/MinGW, which is how the project is built for the
   # MATLAB mex module.
