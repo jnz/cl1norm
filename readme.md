@@ -63,23 +63,24 @@ Speed
 
 cl1norm compared with other L1 solvers: *k* observations, *n* unknowns, every 7th observation
 a gross outlier, *l* equality and *m* inequality constraints. Single
-threaded on one P-core of an Intel Raptor Lake i5 CPU, median of repeated runs.
+threaded on one P-core of an Intel Raptor Lake i5 CPU, median of repeated runs,
+times in ms.
 
 Example: `constr 50x5 l2 m10` is k = 50, n = 5, l = 2, m = 10.
 
-| problem (k x n)       | cl1norm | HiGHS simplex | HiGHS IPM | ECOS    | Clarabel | statsmodels |
-|-----------------------|--------:|--------------:|----------:|--------:|---------:|------------:|
-| fit 20x2              |  2.6 µs |       0.15 ms |   0.30 ms |   44 µs |    81 µs |     0.62 ms |
-| fit 50x5              |  7.4 µs |       0.39 ms |   0.73 ms | 0.18 ms |  0.27 ms |     1.20 ms |
-| fit 100x10            |   46 µs |       1.21 ms |   2.12 ms | 0.59 ms |  0.91 ms |     2.20 ms |
-| fit 200x10            | 0.13 ms |       2.93 ms |   4.10 ms | 1.26 ms |  2.00 ms |     3.28 ms |
-| constr 50x5 l2 m10    |  7.9 µs |       0.55 ms |   0.91 ms | 0.22 ms |  0.29 ms |           – |
-| constr 100x10 l3 m20  |   61 µs |       1.58 ms |   2.50 ms | 0.80 ms |  0.98 ms |           – |
-| fit 1000x5            | 0.66 ms |       27.6 ms |   16.4 ms | 5.14 ms |  6.24 ms |     3.50 ms |
-| fit 10000x5           | 46.9 ms |       1985 ms |    270 ms | 64.7 ms |  81.8 ms |     13.3 ms |
-| fit 1000x20           | 2.72 ms |       54.5 ms |   49.6 ms | 17.7 ms |  23.8 ms |     11.3 ms |
-| fit 10000x20          |  108 ms |       3713 ms |    896 ms |  278 ms |   330 ms |     29.1 ms |
-| constr 2000x10 l3 m20 | 3.92 ms |        117 ms |   61.7 ms | 18.2 ms |  22.9 ms |           – |
+| problem (k x n)       | cl1norm | HiGHS simplex | HiGHS IPM |  ECOS | Clarabel | statsmodels |
+|-----------------------|--------:|--------------:|----------:|------:|---------:|------------:|
+| fit 20x2              |  0.0026 |          0.15 |      0.30 | 0.044 |    0.081 |        0.62 |
+| fit 50x5              |  0.0074 |          0.39 |      0.73 |  0.18 |     0.27 |        1.20 |
+| fit 100x10            |   0.046 |          1.21 |      2.12 |  0.59 |     0.91 |        2.20 |
+| fit 200x10            |    0.13 |          2.93 |      4.10 |  1.26 |     2.00 |        3.28 |
+| constr 50x5 l2 m10    |  0.0079 |          0.55 |      0.91 |  0.22 |     0.29 |           – |
+| constr 100x10 l3 m20  |   0.061 |          1.58 |      2.50 |  0.80 |     0.98 |           – |
+| fit 1000x5            |    0.66 |          27.6 |      16.4 |  5.14 |     6.24 |        3.50 |
+| fit 10000x5           |    46.9 |          1985 |       270 |  64.7 |     81.8 |        13.3 |
+| fit 1000x20           |    2.72 |          54.5 |      49.6 |  17.7 |     23.8 |        11.3 |
+| fit 10000x20          |     108 |          3713 |       896 |   278 |      330 |        29.1 |
+| constr 2000x10 l3 m20 |    3.92 |           117 |      61.7 |  18.2 |     22.9 |           – |
 
 * HiGHS 1.16, ECOS 2.0, Clarabel 0.11, statsmodels 0.15.
 * For small and medium problems cl1norm is 10 to 30 times faster than the
@@ -121,15 +122,15 @@ with `malloc()`).
 cl1norm solves all problems in a fixed workspace whose size is known at compile
 time, 27 KB for the largest one (200x10, double), 15 KB in float.
 
-| problem (k x n)       | iterations | cl1norm double | cl1norm float | ECOS (double) |
-|-----------------------|-----------:|---------------:|--------------:|--------------:|
-| fit 20x2              |          4 |         1.0 ms |       0.12 ms |         83 ms |
-| fit 50x5              |         12 |        10.0 ms |       0.95 ms |        371 ms |
-| fit 100x5             |         16 |        27.8 ms |       2.70 ms | out of memory |
-| fit 100x10            |         31 |        65.4 ms |       5.84 ms | out of memory |
-| fit 200x10            |         44 |         187 ms |       17.0 ms | out of memory |
-| constr 50x5 l2 m10    |         10 |        9.14 ms |       0.91 ms |        442 ms |
-| constr 100x10 l3 m20  |         34 |        83.3 ms |       7.72 ms | out of memory |
+| problem (k x n)      | iterations | cl1norm double [ms] | cl1norm float [ms] | ECOS double [ms] |
+|----------------------|-----------:|--------------------:|-------------------:|-----------------:|
+| fit 20x2             |          4 |                 1.0 |               0.12 |               83 |
+| fit 50x5             |         12 |                10.0 |               0.95 |              371 |
+| fit 100x5            |         16 |                27.8 |               2.70 |    out of memory |
+| fit 100x10           |         31 |                65.4 |               5.84 |    out of memory |
+| fit 200x10           |         44 |                 187 |               17.0 |    out of memory |
+| constr 50x5 l2 m10   |         10 |                9.14 |               0.91 |              442 |
+| constr 100x10 l3 m20 |         34 |                83.3 |               7.72 |    out of memory |
 
 * RAM: cl1norm needs only the workspace of `CL1_WORK_LEN`/`CL1_IWORK_LEN`,
   e.g. 1.5 KB (double) or 0.9 KB (float) for 20x2, and no heap.
