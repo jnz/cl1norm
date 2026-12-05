@@ -14,8 +14,6 @@ written in C, with a thin numpy layer on top. For small and medium problems
 solver. Benchmarks, the C/C++/MATLAB interfaces and the embedded use are
 described on [GitHub](https://github.com/jnz/cl1norm).
 
-![L1 vs. least squares](https://raw.githubusercontent.com/jnz/cl1norm/main/doc/cl1example.gif)
-
 ## Install
 
 ```sh
@@ -23,9 +21,9 @@ pip install cl1norm
 ```
 
 Pre-compiled wheels for CPython 3.11 and later on Linux x86_64 and aarch64,
-Raspberry Pi OS 64-bit and 32-bit, Windows x64 and macOS (Intel and Apple
-silicon). numpy is the only dependency. Elsewhere (e.g. a Pi Zero/1) pip
-builds from source, which needs a C compiler.
+Raspberry Pi OS 64-bit and 32-bit, Windows (64- and 32-bit) and macOS (Intel
+and Apple silicon). numpy is the only dependency. Elsewhere (e.g. a Pi
+Zero/1) pip builds from source, which needs a C compiler.
 
 On a Raspberry Pi (Raspberry Pi OS 64-bit, or 32-bit on a Pi 2 and newer)
 pip installs into a virtual environment. PyPI has no numpy for 32-bit ARM,

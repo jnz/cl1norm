@@ -249,9 +249,10 @@ Python
 
 Pre-compiled wheels (CPython 3.11 and later, one stable-ABI wheel per
 platform) exist for Linux x86_64 and aarch64, Raspberry Pi OS 64-bit and
-32-bit, Windows x64 and macOS (Intel and Apple silicon). numpy is the only
-dependency. Elsewhere (e.g. a Pi Zero/1) pip builds the package from source,
-which needs a C compiler. From a checkout of this repository: `pip install .`
+32-bit, Windows (64- and 32-bit) and macOS (Intel and Apple silicon). numpy
+is the only dependency. Elsewhere (e.g. a Pi Zero/1) pip builds the package
+from source, which needs a C compiler. From a checkout of this repository:
+`pip install .`
 
 On a Raspberry Pi (Raspberry Pi OS 64-bit, or 32-bit on a Pi 2 and newer)
 pip installs into a virtual environment. PyPI has no numpy for 32-bit ARM,

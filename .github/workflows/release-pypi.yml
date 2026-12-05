@@ -88,6 +88,8 @@ jobs:
           # container in case the runner CPU has no 32-bit mode.
           - { os: ubuntu-24.04-arm, archs: armv7l, qemu: true }
           - { os: windows-latest, archs: AMD64 }
+          # 32-bit Python on Windows (numpy still ships win32 wheels)
+          - { os: windows-latest, archs: x86 }
           - { os: macos-15-intel, archs: x86_64 }
           - { os: macos-15, archs: arm64 }
     steps:
