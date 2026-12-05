@@ -244,29 +244,33 @@ The function can be used in a C++ program with the Eigen math library
 module is required, `cl1norm_eigen.h` does not pull in any decomposition
 module.
 
-For `Eigen::Matrix<double>` the following function can be used:
+For `double` and `float` the following functions can be used:
 
-    int cl1_double(const Matrix<double, Dynamic, Dynamic>& A,
-                   const Matrix<double, Dynamic, 1>& B,
-                   Matrix<double, Dynamic, 1>& X,
-                   const Matrix<double, Dynamic, Dynamic>* C,
-                   const Matrix<double, Dynamic, 1>* D,
-                   const Matrix<double, Dynamic, Dynamic>* E,
-                   const Matrix<double, Dynamic, 1>* F,
-                   ... )
+    cl1_result_t cl1_double(const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic>& A,
+                            const Eigen::Matrix<double, Eigen::Dynamic, 1>& B,
+                            Eigen::Matrix<double, Eigen::Dynamic, 1>& X,
+                            const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic>* C = NULL,
+                            const Eigen::Matrix<double, Eigen::Dynamic, 1>* D = NULL,
+                            const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic>* E = NULL,
+                            const Eigen::Matrix<double, Eigen::Dynamic, 1>* F = NULL,
+                            double tolerance = 0,
+                            int maxiter = 0,
+                            Eigen::Matrix<double, Eigen::Dynamic, 1>* residuals = NULL);
 
-and for `Eigen::Matrix<float>`:
+    cl1_result_t cl1_float(...); /* same, with float */
 
-    int cl1_float(const Eigen::Matrix<float, Eigen::Dynamic, Eigen::Dynamic>& A,
-                  const Eigen::Matrix<float, Eigen::Dynamic, 1>& B,
-                  Eigen::Matrix<float, Eigen::Dynamic, 1>& X,
-                  const Eigen::Matrix<float, Eigen::Dynamic, Eigen::Dynamic>* C,
-                  const Eigen::Matrix<float, Eigen::Dynamic, 1>* D,
-                  const Eigen::Matrix<float, Eigen::Dynamic, Eigen::Dynamic>* E,
-                  const Eigen::Matrix<float, Eigen::Dynamic, 1>* F,
-                  ... )
-
-Note: optional input arguments (C,D,E,F) are handed over as pointers and can be set to NULL.
+* The optional inputs `C`, `D`, `E`, `F` are passed as pointers and can be
+  `NULL` (C/D and E/F only count in pairs).
+* `tolerance <= 0` selects the default (`CL1_DEFAULT_TOLERANCE` = 2e-11 for
+  double, `CL1_DEFAULT_TOLERANCE_FLOAT` = 1e-5 for float), `maxiter <= 0`
+  selects 10\*(k+l+m).
+* `X` is resized to *n*. `residuals`, if given, receives
+  [b - A\*x; d - C\*x; f - E\*x] (*k*+*l*+*m* values).
+* Returns `CL1_OPT_SOL_FOUND` (0) on success and `CL1_MATRIX_DIM_INVALID` if
+  the dimensions do not match; all return codes are listed in `cl1norm.h`.
+* The wrapper allocates the workspace on the heap (`std::vector`). For a
+  heap-free build use the C interface.
+* Eigen 5 requires at least C++14 (`-std=c++14`).
 
 
 C environment
@@ -350,3 +354,129 @@ A unit test suite with a gcov code coverage report is in the `test/` folder:
     make              # build and run all tests
     make coverage     # same, plus a coverage report in test/coverage/
 
+Examples
+--------
+
+All three examples fit a straight line y = x<sub>1</sub> + x<sub>2</sub>·t to
+eight measurements, one of which (the 5th) is a gross outlier. The L1 fit
+ignores the outlier and finds the exact line y = 1 + 0.5·t, least squares would
+be pulled away to y = 1.5 + 0.571·t.
+
+### MATLAB
+
+```matlab
+% fit y = x(1) + x(2)*t, the 5th measurement is an outlier
+t = (0:7)';
+y = [1.0 1.5 2.0 2.5 9.0 3.5 4.0 4.5]';
+A = [ones(size(t)) t];             % k x n = 8 x 2
+
+x_l1 = cl1norm(A, y)               % [1.0; 0.5]
+x_l2 = A \ y                       % least squares: [1.5; 0.571]
+
+plot(t, y, 'o', t, A*x_l1, '-', t, A*x_l2, '--');
+legend('measurements', 'L1 (cl1norm)', 'least squares');
+
+% with constraints: offset fixed to 1.2 (C*x = d), slope at most 0.4 (E*x <= f)
+[x, res, info] = cl1norm(A, y, [1 0], 1.2, [0 1], 0.4);
+% x = [1.2; 0.4], res = [y - A*x; d - C*x; f - E*x], info(1) == 0: optimal
+```
+
+### C
+
+Static workspace, no heap, a row-major C array is used directly:
+
+```c
+#include <stdio.h>
+#include "cl1norm.h"
+
+#define K 8 /* observations */
+#define N 2 /* unknowns: offset and slope */
+
+int main(void)
+{
+    /* fit y = x0 + x1*t, the 5th measurement is an outlier */
+    const double A[K][N] = { {1, 0}, {1, 1}, {1, 2}, {1, 3},
+                             {1, 4}, {1, 5}, {1, 6}, {1, 7} };
+    const double b[K]    = { 1.0, 1.5, 2.0, 2.5, 9.0, 3.5, 4.0, 4.5 };
+
+    static double work[CL1_WORK_LEN(K, 0, 0, N)];
+    static int    iwork[CL1_IWORK_LEN(K, 0, 0, N)];
+    double x[N], res[K], error;
+    int iter;
+
+    cl1_result_t r = cl1_solve_double(K, 0, 0, N, &A[0][0], b,
+                                      NULL, NULL, NULL, NULL, CL1_ROW_MAJOR,
+                                      0, 0, x, res, &error, &iter,
+                                      work, CL1_WORK_LEN(K, 0, 0, N),
+                                      iwork, CL1_IWORK_LEN(K, 0, 0, N));
+    if (r != CL1_OPT_SOL_FOUND)
+    {
+        printf("cl1_solve_double failed: %d\n", (int)r);
+        return 1;
+    }
+    printf("x = [%g, %g], sum |res| = %g, %d iterations\n",
+           x[0], x[1], error, iter);
+    printf("residual of the outlier: %g\n", res[4]);
+    return 0;
+}
+```
+
+```
+$ cc -std=c99 -O2 -Isrc example.c src/cl1norm.c -o example && ./example
+x = [1, 0.5], sum |res| = 6, 4 iterations
+residual of the outlier: 6
+```
+
+### C++ (Eigen)
+
+The same fit with an equality and an inequality constraint. The Eigen wrapper
+checks the dimensions and allocates the workspace:
+
+```cpp
+#include <iostream>
+#include <Eigen/Core>
+#include "cl1norm_eigen.h"
+
+int main()
+{
+    // fit y = x0 + x1*t, the 5th measurement is an outlier
+    Eigen::VectorXd t = Eigen::VectorXd::LinSpaced(8, 0.0, 7.0);
+    Eigen::MatrixXd A(8, 2);
+    A.col(0).setOnes();
+    A.col(1) = t;
+    Eigen::VectorXd b(8);
+    b << 1.0, 1.5, 2.0, 2.5, 9.0, 3.5, 4.0, 4.5;
+
+    // equality constraint C*x = d: the line passes through (t, y) = (0, 1.2)
+    Eigen::MatrixXd C(1, 2);
+    C << 1, 0;
+    Eigen::VectorXd d(1);
+    d << 1.2;
+
+    // inequality constraint E*x <= f: slope at most 0.4
+    Eigen::MatrixXd E(1, 2);
+    E << 0, 1;
+    Eigen::VectorXd f(1);
+    f << 0.4;
+
+    Eigen::VectorXd x, res;
+    cl1_result_t r = cl1_double(A, b, x, &C, &d, &E, &f,
+                                0, 0, &res); // default tolerance and maxiter
+    if (r != CL1_OPT_SOL_FOUND)
+    {
+        std::cerr << "cl1_double failed: " << r << "\n";
+        return 1;
+    }
+    std::cout << "x = " << x.transpose() << "\n";
+    std::cout << "residuals b - A*x: " << res.head(8).transpose() << "\n";
+    return 0;
+}
+```
+
+```
+$ cc  -std=c99   -O2 -c src/cl1norm.c
+$ c++ -std=c++14 -O2 -Isrc -I/usr/include/eigen3 example.cpp src/cl1norm_eigen.cpp cl1norm.o -o example
+$ ./example
+x = 1.2 0.4
+residuals b - A*x: -0.2 -0.1    0  0.1  6.2  0.3  0.4  0.5
+```
