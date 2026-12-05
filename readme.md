@@ -2,56 +2,44 @@ CL1NORM: Simplex L1 Solver Function
 ===================================
 
 [![tests](https://github.com/jnz/cl1norm/actions/workflows/tests.yml/badge.svg)](https://github.com/jnz/cl1norm/actions/workflows/tests.yml)
+[![PyPI](https://img.shields.io/pypi/v/cl1norm)](https://pypi.org/project/cl1norm/)
+[![C99](https://img.shields.io/badge/language-C99-blue)](src/cl1norm.h)
 
-cl1norm solves A*x = b in the L1 sense instead of least squares, which makes
-it robust against outliers in b. A general LP solver needs this problem
-rewritten into standard form, cl1norm takes A and b
-directly and solves small and medium problems in a fixed workspace without
-dynamic memory, which makes it ideal for embedded targets.
+cl1norm solves A\*x = b in the L1 sense instead of least squares, optionally
+with linear equality and inequality constraints:
+
+    min. Σ |b - A*x|   subject to   C*x = d  and/or  E*x <= f
+
+Minimizing the sum of the absolute residuals makes the fit robust against
+outliers in b. A general LP solver needs this problem rewritten into standard
+form, cl1norm takes A and b (and C, d, E, f) directly. It solves small and
+medium problems faster than general LP solvers ([Speed](#speed)), in a fixed
+workspace without dynamic memory, which makes it ideal for embedded targets.
 
 cl1norm is based on the extremely well done and valuable work of Barrodale
 and Roberts: it is a C implementation of their simplex method for the
 constrained L1 problem, published as ACM Algorithm 552
 ([References](#references)).
 
-Ready-to-run examples for C, C++ (Eigen), Python and MATLAB are at the end of
-this page: [Examples](#examples). Python: `pip install cl1norm`.
+The core is C99, with a C++ (Eigen) wrapper, a Python package and a MATLAB
+interface:
+
+|                   | get it                                                                | solve                                     |
+|-------------------|-----------------------------------------------------------------------|-------------------------------------------|
+| [Python](#python) | `pip install cl1norm`                                                 | `x = cl1norm.solve(A, b, C, d, E, f)`     |
+| [MATLAB](#matlab) | mex file from the [releases](https://github.com/jnz/cl1norm/releases) | `x = cl1norm(A, b, C, d, E, f);`          |
+| C                 | add `src/cl1norm.c` to the build                                      | `cl1_solve_double(k, l, m, n, A, b, ...)` |
+| C++ (Eigen)       | add `src/cl1norm.c` and `src/cl1norm_eigen.cpp`                       | `cl1_double(A, b, x, &C, &d, &E, &f)`     |
+
+The constraints are optional everywhere. Ready-to-run code for all four is in
+[Examples](#examples).
 
 License: MIT, see [LICENSE](LICENSE).
-
-The solver is written in C (with a C++ wrapper, a Python package and a MATLAB
-interface). For
-
-    A*x = b
-
-with a known design matrix **A** and a known vector **b** (e.g. from
-measurements), it finds the **x** that minimizes the sum of the absolute
-residuals (L1 norm):
-
-    min. Σ( |b - A*x| )
-
-In MATLAB:
-
-    x = cl1norm(A, b);
-
-![gif](doc/cl1example.gif?raw=1)
-
-Optionally linear constraints and linear inequality constraints can be specified:
-
-    C*x = d
-
-and/or
-
-    E*x <= f
-
-The vector **x** is then calculated by the `cl1norm` function:
-
-    x = cl1norm(A, b, C, d, E, f);
 
 Problem and matrix dimensions
 -----------------------------
 
-cl1norm solves
+The problem from above in full notation:
 
 $$
 \min_{x} \sum_{i=1}^{k} \left| b_i - \sum_{j=1}^{n} A_{ij} x_j \right|
@@ -178,6 +166,8 @@ The solver is a `.c` core with optional wrappers on top. Pick what you need:
 
 MATLAB
 ------
+
+![cl1norm in the MATLAB console](doc/cl1example.gif?raw=1)
 
 ### Download or re-build the mex file
 
