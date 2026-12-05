@@ -168,8 +168,6 @@ To re-build from source, type in the MATLAB console (in the repository root):
 The sources are C99. Older MATLAB releases on Linux pass `-ansi` to gcc; if the
 build complains, add `CFLAGS='$CFLAGS -std=c99'` to the `mex` command.
 
-![gif](doc/mexcompile.gif?raw=1)
-
 On Linux the following script might help to compile the .mex file:
 
     ./mexcompile_linux.sh
