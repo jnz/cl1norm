@@ -60,9 +60,9 @@ r.x, r.residuals, r.error, r.iterations, r.status
 
 | argument      | size     | meaning                                        |
 |---------------|----------|------------------------------------------------|
-| `A`, `b`      | k x n, k | observations: minimize `sum(abs(b - A @ x))`   |
-| `C`, `d`      | l x n, l | optional equality constraints `C @ x = d`      |
-| `E`, `f`      | m x n, m | optional inequality constraints `E @ x <= f`   |
+| `A`, `b`      | k × n, k | observations: minimize `sum(abs(b - A @ x))`   |
+| `C`, `d`      | l × n, l | optional equality constraints `C @ x = d`      |
+| `E`, `f`      | m × n, m | optional inequality constraints `E @ x <= f`   |
 | `tol`         |          | simplex tolerance, `None`: default             |
 | `maxiter`     |          | iteration limit, `None`: `10 * (k + l + m)`    |
 | `full_output` |          | return a `Result` instead of only `x`          |

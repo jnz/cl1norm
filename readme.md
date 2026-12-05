@@ -57,14 +57,14 @@ $$
 
 | name  | size            | meaning                                       |                        |
 |-------|-----------------|-----------------------------------------------|------------------------|
-| **A** | *k* x *n*       | design matrix, one row per observation        | required               |
-| **b** | *k* x 1         | observations (e.g. measurements)              | required               |
-| **C** | *l* x *n*       | equality constraint matrix                    | optional (*l* = 0)     |
-| **d** | *l* x 1         | right-hand side of the equality constraints   | optional (*l* = 0)     |
-| **E** | *m* x *n*       | inequality constraint matrix                  | optional (*m* = 0)     |
-| **f** | *m* x 1         | upper bounds of the inequality constraints    | optional (*m* = 0)     |
-| **x** | *n* x 1         | unknowns, the solution                        | output                 |
-| res   | (*k*+*l*+*m*) x 1 | residuals [b - A\*x; d - C\*x; f - E\*x]     | output, optional       |
+| **A** | *k* × *n*       | design matrix, one row per observation        | required               |
+| **b** | *k* × 1         | observations (e.g. measurements)              | required               |
+| **C** | *l* × *n*       | equality constraint matrix                    | optional (*l* = 0)     |
+| **d** | *l* × 1         | right-hand side of the equality constraints   | optional (*l* = 0)     |
+| **E** | *m* × *n*       | inequality constraint matrix                  | optional (*m* = 0)     |
+| **f** | *m* × 1         | upper bounds of the inequality constraints    | optional (*m* = 0)     |
+| **x** | *n* × 1         | unknowns, the solution                        | output                 |
+| res   | (*k*+*l*+*m*) × 1 | residuals [b - A\*x; d - C\*x; f - E\*x]     | output, optional       |
 
 *k* observations, *n* unknowns, *l* equality and *m* inequality constraints.
 The same names are used for the arguments of the C function
@@ -94,23 +94,23 @@ cl1norm compared with other L1 solvers: *k* observations, *n* unknowns, every 7t
 a gross outlier, *l* equality and *m* inequality constraints. Single
 threaded on one P-core of an Intel Raptor Lake i5 CPU, median of repeated runs.
 
-Example: `constr 50x5 l2 m10` is *k* = 50, *n* = 5, *l* = 2, *m* = 10.
+Example: `constr 50×5 l2 m10` is *k* = 50, *n* = 5, *l* = 2, *m* = 10.
 
 Run times in milliseconds (ms):
 
-| problem (k x n)       | cl1norm | HiGHS simplex | HiGHS IPM |  ECOS | Clarabel | statsmodels |
+| problem (k × n)       | cl1norm | HiGHS simplex | HiGHS IPM |  ECOS | Clarabel | statsmodels |
 |-----------------------|--------:|--------------:|----------:|------:|---------:|------------:|
-| fit 20x2              |  0.0026 |          0.15 |      0.30 | 0.044 |    0.081 |        0.62 |
-| fit 50x5              |  0.0074 |          0.39 |      0.73 |  0.18 |     0.27 |        1.20 |
-| fit 100x10            |   0.046 |          1.21 |      2.12 |  0.59 |     0.91 |        2.20 |
-| fit 200x10            |    0.13 |          2.93 |      4.10 |  1.26 |     2.00 |        3.28 |
-| constr 50x5 l2 m10    |  0.0079 |          0.55 |      0.91 |  0.22 |     0.29 |           – |
-| constr 100x10 l3 m20  |   0.061 |          1.58 |      2.50 |  0.80 |     0.98 |           – |
-| fit 1000x5            |    0.66 |          27.6 |      16.4 |  5.14 |     6.24 |        3.50 |
-| fit 10000x5           |    46.9 |          1985 |       270 |  64.7 |     81.8 |        13.3 |
-| fit 1000x20           |    2.72 |          54.5 |      49.6 |  17.7 |     23.8 |        11.3 |
-| fit 10000x20          |     108 |          3713 |       896 |   278 |      330 |        29.1 |
-| constr 2000x10 l3 m20 |    3.92 |           117 |      61.7 |  18.2 |     22.9 |           – |
+| fit 20×2              |  0.0026 |          0.15 |      0.30 | 0.044 |    0.081 |        0.62 |
+| fit 50×5              |  0.0074 |          0.39 |      0.73 |  0.18 |     0.27 |        1.20 |
+| fit 100×10            |   0.046 |          1.21 |      2.12 |  0.59 |     0.91 |        2.20 |
+| fit 200×10            |    0.13 |          2.93 |      4.10 |  1.26 |     2.00 |        3.28 |
+| constr 50×5 l2 m10    |  0.0079 |          0.55 |      0.91 |  0.22 |     0.29 |           – |
+| constr 100×10 l3 m20  |   0.061 |          1.58 |      2.50 |  0.80 |     0.98 |           – |
+| fit 1000×5            |    0.66 |          27.6 |      16.4 |  5.14 |     6.24 |        3.50 |
+| fit 10000×5           |    46.9 |          1985 |       270 |  64.7 |     81.8 |        13.3 |
+| fit 1000×20           |    2.72 |          54.5 |      49.6 |  17.7 |     23.8 |        11.3 |
+| fit 10000×20          |     108 |          3713 |       896 |   278 |      330 |        29.1 |
+| constr 2000×10 l3 m20 |    3.92 |           117 |      61.7 |  18.2 |     22.9 |           – |
 
 * HiGHS 1.16, ECOS 2.0, Clarabel 0.11, statsmodels 0.15.
 * For small and medium problems cl1norm is faster than the
@@ -128,22 +128,22 @@ soft-float on this core, `float` runs on the FPU. ECOS is the only solver of
 the PC benchmark that runs on this MCU (but still requires dynamic memory allocation
 with `malloc()`).
 cl1norm solves all problems in a fixed workspace whose size is known at compile
-time, 27 KB for the largest one (200x10, double), 15 KB in float.
+time, 27 KB for the largest one (200×10, double), 15 KB in float.
 
 Run times in milliseconds (ms):
 
-| problem (k x n)      | iterations | cl1norm float      | cl1norm double      | ECOS double      |
+| problem (k × n)      | iterations | cl1norm float      | cl1norm double      | ECOS double      |
 |----------------------|-----------:|-------------------:|--------------------:|-----------------:|
-| fit 20x2             |          4 |               0.12 |                 1.0 |               83 |
-| fit 50x5             |         12 |               0.95 |                10.0 |              371 |
-| fit 100x5            |         16 |               2.70 |                27.8 |    out of memory |
-| fit 100x10           |         31 |               5.84 |                65.4 |    out of memory |
-| fit 200x10           |         44 |               17.0 |                 187 |    out of memory |
-| constr 50x5 l2 m10   |         10 |               0.91 |                9.14 |              442 |
-| constr 100x10 l3 m20 |         34 |               7.72 |                83.3 |    out of memory |
+| fit 20×2             |          4 |               0.12 |                 1.0 |               83 |
+| fit 50×5             |         12 |               0.95 |                10.0 |              371 |
+| fit 100×5            |         16 |               2.70 |                27.8 |    out of memory |
+| fit 100×10           |         31 |               5.84 |                65.4 |    out of memory |
+| fit 200×10           |         44 |               17.0 |                 187 |    out of memory |
+| constr 50×5 l2 m10   |         10 |               0.91 |                9.14 |              442 |
+| constr 100×10 l3 m20 |         34 |               7.72 |                83.3 |    out of memory |
 
 * RAM: cl1norm needs only the workspace of `CL1_WORK_LEN`/`CL1_IWORK_LEN`,
-  e.g. 1.5 KB (double) or 0.9 KB (float) for 20x2, and no heap.
+  e.g. 1.5 KB (double) or 0.9 KB (float) for 20×2, and no heap.
 * Stack: less than 0.5 KB.
 * Flash (`.text`): 3.9 KB for `float` only (`CL1_NO_DOUBLE`) at `-O2`.  ECOS
   takes 32 KB, plus `malloc()` and more of libgcc and libm.
