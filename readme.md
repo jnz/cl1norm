@@ -548,21 +548,14 @@ residuals b - A*x: -0.2 -0.1    0  0.1  6.2  0.3  0.4  0.5
 Chebyshev (L∞) fit
 ------------------
 
-Instead of the sum of the absolute residuals, the Chebyshev or minimax fit
-minimizes the largest one:
+The minimax fit minimizes the largest residual instead of the sum:
 
 $$
 \min_{x} \max_{i} \left| b_i - \sum_{j=1}^{n} A_{ij} x_j \right|
 $$
 
-This is the norm for a guaranteed error bound, e.g. when a function is
-approximated by a polynomial, and it needs clean data: L∞ is the opposite of
-robust, a single outlier determines the whole fit.
-
-cl1norm solves it after the standard reformulation as a linear program: an
-additional unknown *t* bounds all residuals, -*t* ≤ b - A\*x ≤ *t*, and |*t*|
-is minimized. With the unknowns z = [x; *t*] (*n*+1 values) the inputs of
-cl1norm are:
+As an L1 problem in z = [x; *t*]: minimize |*t*| subject to
+-*t* ≤ b - A\*x ≤ *t*:
 
                     n      1
                +--------+----+
@@ -574,23 +567,12 @@ cl1norm are:
                +--------+----+
                  "A" (1 row, b = 0) and "E" (2k rows, f = [b; -b])
 
-Equality constraints C\*x = d of the original problem are passed on with a
-zero column for *t*, inequality constraints E\*x ≤ f as additional rows of
-"E", also with a zero column.
+Constraints of the original problem get a zero column for *t*. The workspace
+is `CL1_WORK_LEN(1, l, 2*k + m, n + 1)`. Unlike L1, a single outlier
+determines the whole fit.
 
-* The minimum of the largest residual is unique, x need not be: if several x
-  reach it, cl1norm returns one of them.
-* The problem has 2*k* inequality rows, the workspace is
-  `CL1_WORK_LEN(1, l, 2*k + m, n + 1)`, about twice that of an L1 fit of the
-  same data. For small and medium problems this does not matter. For large
-  unconstrained problems Algorithm 495 of Barrodale and Phillips
-  ([References](#references)) is the specialized method with a smaller
-  tableau (not part of cl1norm).
-
-The examples approximate exp(z) on [0, 1] by a cubic polynomial at 51 points,
-the test problem of Algorithm 495. The Python example also compares with
-least squares and adds the constraint p(0) = 1, which Algorithm 495 could not
-handle.
+The examples fit a cubic polynomial to exp(z) at 51 points in [0, 1] (the
+test problem of Algorithm 495, see [References](#references)).
 
 ### Python
 
