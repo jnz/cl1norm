@@ -139,6 +139,16 @@ jobs:
           make -C test coverage \
             GCOVR_EXTRA="--fail-under-line 90 --fail-under-branch 80"
 
+      - name: Coverage summary
+        if: always()
+        run: |
+          {
+            echo '### Coverage'
+            echo '```'
+            cat test/coverage/coverage.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload coverage report
         if: always()
         uses: actions/upload-artifact@v4
@@ -146,3 +156,14 @@ jobs:
           name: coverage-report
           path: test/coverage/
           if-no-files-found: error
+
+      # as in INSLIB: the Cobertura XML of gcovr goes to codecov.io (badge in
+      # readme.md); needs the repository secret CODECOV_TOKEN, and a missing
+      # token or a Codecov outage does not fail the build
+      - name: Upload coverage to Codecov
+        if: always()
+        uses: codecov/codecov-action@v6
+        with:
+          files: test/coverage/coverage.xml
+          fail_ci_if_error: false
+          token: ${{ secrets.CODECOV_TOKEN }}

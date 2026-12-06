@@ -2,6 +2,7 @@ CL1NORM: Simplex L1 Solver Function
 ===================================
 
 [![tests](https://github.com/jnz/cl1norm/actions/workflows/tests.yml/badge.svg)](https://github.com/jnz/cl1norm/actions/workflows/tests.yml)
+[![codecov](https://codecov.io/gh/jnz/cl1norm/branch/main/graph/badge.svg)](https://codecov.io/gh/jnz/cl1norm)
 [![PyPI](https://img.shields.io/pypi/v/cl1norm)](https://pypi.org/project/cl1norm/)
 [![C99](https://img.shields.io/badge/language-C99-blue)](src/cl1norm.h)
 
