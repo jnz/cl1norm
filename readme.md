@@ -19,6 +19,7 @@ with linear equality and inequality constraints:
   C99, no `malloc()`, a fixed memory chunk known at compile time,
   under 4 KB of flash (float) and less than 0.5 KB of stack. On a Cortex-M4F
   it solves a 50×5 fit in under 1 ms, see ([Embedded benchmark](#benchmark-embedded-arm-cortex-m4f)).
+* **Can also solve Chebyshev (L∞ / Linfinity) problems.**
 
 cl1norm is based on the extremely well done and valuable work of Barrodale
 and Roberts: it is a C implementation of their simplex method for the
