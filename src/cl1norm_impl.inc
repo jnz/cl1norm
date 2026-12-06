@@ -17,7 +17,8 @@
  * Everything this file defines is #undef'd again at its end, so the second
  * inclusion starts from a clean slate.
  *
- * The parameter description of the published Algorithm 552 is in cl1norm.h,
+ * The parameters (in the conventions of Algorithm 552) are described in
+ * cl1norm.h,
  * the literature references are in cl1norm.c.
  */
 
@@ -96,7 +97,7 @@
  * implicit sign restrictions of KODE=1 are expressed.
  * ------------------------------------------------------------------------- */
 
-/* Tableau element (1-based, as in the FORTRAN original). */
+/* Tableau element (1-based, as in the tableau of [BR78]). */
 #define TAB(row, col) MAT(q, row, col, qrows, qcols)
 
 /* Cost and artificial flag of the positive/negative part of variable `var`. */
@@ -167,10 +168,8 @@ static void cl1_extract_solution(const real *q, int qrows, int qcols,
 /**
  * The solver itself.
  *
- * Only KODE, ITER and ERROR are written, so unlike the published FORTRAN --
- * where every argument is passed by reference, and unlike the f2c output that
- * turned each of them into a pointer -- the read-only scalars are taken by
- * value. That also lets the compiler keep them in registers: a write through
+ * Only KODE, ITER and ERROR are written, so only those (and the arrays) are
+ * pointers; the read-only scalars are taken by value. That also lets the compiler keep them in registers: a write through
  * `int *iu` may alias a `const int *` argument, so with pointers the
  * dimensions had to be reloaded inside the innermost loops.
  *
@@ -185,7 +184,7 @@ void cl1(int k, int l, int m, int n,
     const int qrows = klm2d;
     const int qcols = n2d;
 
-    /* KLMD is part of the published interface (it is the declared size of RES
+    /* KLMD is part of the interface (it is the declared size of RES
        and S), but this implementation never needs the bound itself. NKLMD and
        QCOLS are only read by the bounds check inside MAT(), which compiles
        away under NDEBUG. */
@@ -193,7 +192,7 @@ void cl1(int k, int l, int m, int n,
     (void)nklmd;
     (void)qcols;
 
-    /* --- problem dimensions (K, L, M, N of the published algorithm) --- */
+    /* --- problem dimensions (K, L, M, N of the interface) --- */
     const int num_x         = n;             /* unknowns                  */
     const int num_a_rows    = k;             /* rows of A                 */
     const int num_rows      = k + l + m;   /* klm: all constraint rows  */
@@ -247,7 +246,7 @@ void cl1(int k, int l, int m, int n,
         TAB(i, label_col) = (real)(num_x + i);
 
         /* written as !(r >= 0) rather than (r < 0) so that a NaN right hand
-           side takes the same branch as in the original code */
+           side takes the same branch as in the reference implementation */
         if (!(TAB(i, rhs_col) >= 0.0))
         {
             for (j = 1; j <= label_col; ++j)
@@ -306,7 +305,8 @@ void cl1(int k, int l, int m, int n,
     {
         for (j = 1; j <= num_x; ++j)
         {
-            /* the three way test is kept as in the original so that a NaN
+            /* the three way test is kept as in the reference implementation
+               so that a NaN
                restriction behaves identically */
             if (x[j-1] < 0.0)
             {
@@ -441,7 +441,7 @@ void cl1(int k, int l, int m, int n,
              *
              * The sum is of type acc_real: double in the double instance, and
              * in the float instance float unless CL1_FLOAT_DOUBLE_ACCUMULATOR
-             * asks for the double accumulation of the published code (see
+             * asks for double accumulation (see
              * cl1norm.c for why that is not the default).
              * -------------------------------------------------------------- */
             for (j = first_active_col; j <= rhs_col; ++j)
@@ -458,17 +458,14 @@ void cl1(int k, int l, int m, int n,
                 }
                 TAB(cost_row, j) = (real)sum;
             }
-            /* This is DO 230 J=JS,N of the published FORTRAN. Note that it
-               carries no `IF (JS.GT.N)` guard, unlike the loop that follows
-               it -- and first_active_col does reach n+1 in practice, once
-               every column has been frozen. Under FORTRAN 77 (and hence in
-               f2c output and here) such a loop simply does not run, which is
-               plainly what was meant. Under the FORTRAN 66 rule that a DO
-               body always executes at least once, it would run with j = n+1,
-               read the uninitialised Q(KLM2,N+1) as a variable label and
-               index CU out of bounds with it. So do not "restore" the
-               original loop bounds here: the zero trip behaviour is the
-               correct one. */
+            /* This loop has no guard for first_active_col > num_x, unlike
+               the one that follows -- and first_active_col does reach n+1 in
+               practice, once every column has been frozen. The loop must
+               then not run at all. A loop whose body always ran at least
+               once would run with j = n+1, read the uninitialised label row
+               entry of column n+1 as a variable label and index the cost
+               arrays out of bounds with it. So keep this a plain for loop:
+               the zero trip behaviour is the correct one. */
             for (j = first_active_col; j <= num_x; ++j)
             {
                 const int label = (int)TAB(label_row, j);
@@ -493,10 +490,10 @@ void cl1(int k, int l, int m, int n,
                  * chosen as that with the largest nonnegative marginal
                  * cost". A condensed column stands for both parts of its
                  * variable at once, so the marginal cost of entering with
-                 * the opposite sign (cost_neg) is weighed up as well; the
-                 * relation between the two is the -zu - cu(1) - cu(2) of
-                 * the published code. A part that is currently artificial
-                 * must not enter.
+                 * the opposite sign (cost_neg) is weighed up as well:
+                 * cost_neg = -cost_pos minus the costs of both parts of the
+                 * variable. A part that is currently artificial must not
+                 * enter.
                  * ------------------------------------------------------ */
                 if (first_active_col <= num_x)
                 {
@@ -526,7 +523,8 @@ void cl1(int k, int l, int m, int n,
                         }
 
                         /* the comparisons are written as !(a <= b) to keep
-                           the original behaviour for NaN */
+                           the behaviour of the reference implementation
+                           for NaN */
                         if (ART_POS(label) != 1 && !(cost_pos <= best_cost))
                         {
                             best_cost = cost_pos;

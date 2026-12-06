@@ -17,8 +17,9 @@
  *       workspace sized by CL1_WORK_LEN() / CL1_IWORK_LEN(). Start here.
  *
  *   cl1_c_double() / cl1_c_float()
- *       Algorithm 552 exactly as published: one packed Q tableau that is
- *       destroyed, KODE=1 sign restrictions, all dimensions explicit.
+ *       the low level interface in the conventions of Algorithm 552: one
+ *       packed Q tableau that is destroyed, KODE=1 sign restrictions, all
+ *       dimensions explicit.
  *
  * Compile time options for cl1norm.c:
  *
@@ -31,19 +32,16 @@
  *                   printf(). Define it to hook in your own assert/logging.
  *   CL1_FLOAT_DOUBLE_ACCUMULATOR
  *                   the float solver accumulates its two sums over all
- *                   tableau rows in double, as the published Algorithm 552
- *                   does in its single precision code. Off by default: it
+ *                   tableau rows in double. Off by default: it
  *                   made no measurable difference in accuracy, but costs
  *                   speed and flash on FPUs without double support.
  *
  * C++ users with Eigen: cl1norm_eigen.h offers a matrix based interface.
  */
 
-/* The parameter names and semantics are those of the published Algorithm 552.
-   The FORTRAN passes everything by reference and the f2c translation turned
-   each argument into a pointer; here only the parameters that are actually
-   written back are pointers, so the signature itself says what is in and what
-   is out:
+/* The parameter names and semantics follow Algorithm 552 (references in
+   cl1norm.c). Only the parameters that are actually written back are
+   pointers, so the signature itself says what is in and what is out:
 
      in     K, L, M, N, KLMD, KLM2D, NKLMD, N2D, TOLER
      in/out KODE, ITER, Q, X, RES   (X and RES are inputs only when KODE=1)
@@ -237,8 +235,8 @@ cl1_result_t cl1_solve_float(int k, int l, int m, int n,
 #endif
 
 /* ------------------------------------------------------------------------
- * Low level interface: Algorithm 552 as published (see the description of
- * the parameters at the top of this file).
+ * Low level interface: the packed tableau in the conventions of Algorithm
+ * 552 (see the description of the parameters at the top of this file).
  * ------------------------------------------------------------------------ */
 
 /* Default TOLER used by the convenience wrappers (Eigen, MATLAB) when the

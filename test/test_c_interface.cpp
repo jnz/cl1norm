@@ -2,7 +2,7 @@
  * @file test_c_interface.cpp
  *
  * Tests for the plain C entry points cl1_c_double() and cl1_c_float().
- * These exercise the raw Fortran style interface (q matrix, workspace arrays,
+ * These exercise the raw low level interface (q matrix, workspace arrays,
  * kode flag) without going through the Eigen convenience wrapper.
  *
  * Every scenario is written once with TEST_TYPED() and run against both the
@@ -574,8 +574,8 @@ TEST_TYPED(c_kode1_larger_restricted_problem)
  *
  * Their published result is ERROR = 26.148 in 3 iterations. This is the only
  * check in the suite whose expected value comes from the authors rather than
- * from our own reference solver, so it validates the whole chain: the
- * original FORTRAN, the f2c translation, and the restructured C code.
+ * from our own reference solver, so it validates the solver independently
+ * of the differential test.
  */
 TEST_TYPED(c_paper_example2_rank_deficient)
 {

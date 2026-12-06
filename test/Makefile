@@ -269,7 +269,7 @@ coverage-gcov: $(COV_BIN)
 # address / undefined behaviour sanitizers
 #
 # The most valuable extra check when restructuring the index arithmetic of the
-# translated FORTRAN code. Needs libasan/libubsan, i.e. GCC or clang on Linux
+# solver kernel. Needs libasan/libubsan, i.e. GCC or clang on Linux
 # or macOS -- the MinGW toolchain on Windows does not ship them.
 # ---------------------------------------------------------------------------
 

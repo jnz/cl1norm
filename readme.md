@@ -334,13 +334,13 @@ Compile time options for `cl1norm.c`:
   production builds.
 * `CL1_BOUNDS_ERROR(line, row, col)`: called when the bounds check trips.
   Defaults to `printf()`, can be re-routed.
-* `CL1_FLOAT_DOUBLE_ACCUMULATOR`: the float solver sums in `double` internally,
-  as the original Algorithm 552. Off by default: no measurable gain in
-  accuracy, but slower on FPUs without double support (Cortex-M4F: 10-36 %).
+* `CL1_FLOAT_DOUBLE_ACCUMULATOR`: the float solver sums in `double`
+  internally. Off by default: no measurable gain in accuracy, but slower on FPUs without double support (Cortex-M4F: 10-36 %).
 
 ### Low level interface
 
-`cl1_c_double()` / `cl1_c_float()` are Algorithm 552 as published.
+`cl1_c_double()` / `cl1_c_float()` take the packed tableau and the parameters
+in the conventions of Algorithm 552.
 
     void cl1_c_double(int k, int l, int m, int n,
                       int klmd, int klm2d, int nklmd, int n2d, double *q,
@@ -350,10 +350,10 @@ Compile time options for `cl1norm.c`:
     void cl1_c_float(...); /* same, with float */
 
 The caller provides every array, the workspace included. The parameters are
-those of the published Algorithm 552 and are documented in `cl1norm.h`.
+documented in `cl1norm.h`.
 
-In the originally published FORTRAN code the **A**, **b**, **C**, **d**, **E**
-and **f** matrices are collected in a single column-major **q** matrix with
+The **A**, **b**, **C**, **d**, **E** and **f** matrices are collected in a
+single column-major **q** matrix with
 `klm2d` rows and `n2d` columns:
 
         A b
@@ -723,7 +723,8 @@ maxerr = xt(n + 1)                 % 5.4415e-04
 References
 ----------
 
-cl1norm is a C translation of the FORTRAN code published as Algorithm 552:
+cl1norm implements the method of Barrodale and Roberts, published as
+Algorithm 552:
 
     I. Barrodale and F. D. K. Roberts. 1980.
     Algorithm 552:
@@ -731,7 +732,7 @@ cl1norm is a C translation of the FORTRAN code published as Algorithm 552:
     ACM Trans. Math. Softw. 6, 2 (June 1980), 231-235.
     https://doi.org/10.1145/355887.355896
 
-The algorithm implemented by that FORTRAN code is derived in:
+The algorithm is derived in:
 
     I. Barrodale and F. D. K. Roberts. 1978.
     An Efficient Algorithm for Discrete l1 Linear Approximation

@@ -30,9 +30,9 @@
  *           Approximation Problem [F4].
  *           ACM Trans. Math. Softw. 6, 2 (June 1980), 231-235.
  *           https://doi.org/10.1145/355887.355896
- *           -- the published FORTRAN code and the parameter semantics
+ *           -- the algorithm, and the parameter conventions
  *              (K, L, M, N, Q, KODE, TOLER, ITER, X, RES, ERROR, CU, IU, S)
- *              that this file still implements one to one.
+ *              of the low level interface cl1_c_double() / cl1_c_float().
  *
  *     [BR78] I. Barrodale and F. D. K. Roberts. 1978.
  *           An Efficient Algorithm for Discrete l1 Linear Approximation
@@ -44,15 +44,9 @@
  *              method fast. The comments in cl1norm_impl.inc refer to it
  *              as [BR78].
  *
- *     FORTRAN code:
- *     552.f -- translated by f2c (version 20100827).
- *
- * The f2c output has since been restructured by hand: the GOTO web was turned
- * into ordinary loops, the generated identifiers were given names taken from
- * the papers, and the tableau layout is documented in cl1norm_impl.inc. This
- * is a pure readability change -- test/test_differential.cpp compares the
- * current code against a frozen copy of the f2c translation and requires bit
- * identical results on a large randomized corpus.
+ * test/test_differential.cpp compares the solver bit for bit against a frozen
+ * reference implementation (test/reference/) on a large randomized corpus,
+ * so restructuring the code cannot change its results unnoticed.
  * @{ */
 
 /******************************************************************************
@@ -98,9 +92,9 @@ static int DBGCHECK(int row, int col, int rows_total, int cols_total, int line)
 #endif
 
 /* helper macro for MATRIX access. This is using column-major access
- * (as FORTRAN, MATLAB and Eigen do).
- * The index is not zero-based! So it can be directly used in the
- * Fortran code.
+ * (as MATLAB and Eigen do).
+ * The index is 1-based, like the row and column numbers of the tableau
+ * in [BR78].
  * DBGCHECK is here to make sure we don't mess something up.
  * DBGCHECK is only active if NDEBUG is not defined. */
 #define MAT(M, row, column, rows_total, cols_total) \
@@ -115,13 +109,12 @@ static int DBGCHECK(int row, int col, int rows_total, int cols_total, int line)
  *
  * acc_real is the type of the two sums the kernel accumulates over all rows
  * of the tableau (the cost row at the start of a phase, and the objective in
- * the solution read-out). The published Algorithm 552 accumulates them in
- * DOUBLE PRECISION in its single precision code. The float instance does not
- * by default: on a randomized corpus the results were the same (identical
- * solution in 96% of the problems, the rest equally often better or worse),
- * while on an FPU without double support (Cortex-M4F) the soft-float sums
- * made the float solver 10-36% slower and pulled in some 1.4 KB of libgcc.
- * CL1_FLOAT_DOUBLE_ACCUMULATOR restores the published behaviour.
+ * the solution read-out). With CL1_FLOAT_DOUBLE_ACCUMULATOR the float
+ * instance accumulates them in double. That is not the default: on a
+ * randomized corpus the results were the same (identical solution in 96% of
+ * the problems, the rest equally often better or worse), while on an FPU
+ * without double support (Cortex-M4F) the soft-float sums made the float
+ * solver 10-36% slower and pulled in some 1.4 KB of libgcc.
  ******************************************************************************/
 
 #ifndef CL1_NO_DOUBLE

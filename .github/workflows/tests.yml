@@ -105,8 +105,8 @@ jobs:
   # -------------------------------------------------------------------------
   # ASan/UBSan. This is the check that cannot run on the maintainer's MinGW
   # box (no libasan/libubsan there), so CI is the only place it happens.
-  # It is the most valuable guard when the index arithmetic of the translated
-  # FORTRAN code gets reworked.
+  # It is the most valuable guard when the index arithmetic of the solver
+  # kernel gets reworked.
   # -------------------------------------------------------------------------
   sanitizers:
     name: asan-ubsan
