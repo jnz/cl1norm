@@ -881,44 +881,50 @@ void cl1(int k, int l, int m, int n,
  * The tableau is zeroed completely first, so x, res, error and the iteration
  * count are bit for bit those of cl1() on the same zero padded Q.
  *
- * The one thing added is a check of an optimal result against the original
- * data (cl1_result_ok()), which can turn CL1_OPT_SOL_FOUND into
- * CL1_ROUNDING_ERRORS. The low level cl1_c_*() has no such check.
+ * Two things are added:
+ *   - a row of E with f_i = +Inf is no constraint and is left out of the
+ *     tableau (the simplex method can not handle an infinite right hand
+ *     side: with equality constraints it would report "no feasible
+ *     solution"); its residual is +Inf.
+ *   - a check of an optimal result against the original data
+ *     (cl1_result_ok()), which can turn CL1_OPT_SOL_FOUND into
+ *     CL1_ROUNDING_ERRORS.
+ * The low level cl1_c_*() has neither.
  * ========================================================================== */
 
+/* v == +Inf, without math.h: v - v is 0 for every finite v, NaN for +-Inf
+   (and NaN fails v > 0) */
+#define CL1_IS_POS_INF(v) ((v) > 0 && !((v) - (v) == 0))
+
 /**
- * Copies the rows x n matrix M and the right hand side v into rows
- * row0 .. row0+rows-1 of the column-major tableau q (columns 0..n-1 and n).
+ * Copies the rows x n matrix M and the right hand side v into the
+ * column-major tableau q (columns 0..n-1 and n), from row row0 on. With
+ * skip_pos_inf, rows with v_i = +Inf are left out. Returns the number of
+ * rows copied.
  */
-static void cl1_copy_rows(real *q, size_t qrows, int row0, int n,
-                          const real *M, const real *v, int rows,
-                          cl1_layout_t layout)
+static int cl1_copy_rows(real *q, size_t qrows, int row0, int n,
+                         const real *M, const real *v, int rows,
+                         cl1_layout_t layout, int skip_pos_inf)
 {
     int i, j;
+    size_t dst = (size_t)row0;
 
-    for (j = 0; j < n; ++j)
-    {
-        real *dst = q + (size_t)row0 + (size_t)j * qrows;
-
-        if (layout == CL1_ROW_MAJOR)
-        {
-            for (i = 0; i < rows; ++i)
-            {
-                dst[i] = M[(size_t)i * (size_t)n + (size_t)j];
-            }
-        }
-        else
-        {
-            for (i = 0; i < rows; ++i)
-            {
-                dst[i] = M[(size_t)i + (size_t)j * (size_t)rows];
-            }
-        }
-    }
     for (i = 0; i < rows; ++i)
     {
-        q[(size_t)(row0 + i) + (size_t)n * qrows] = v[i];
+        if (skip_pos_inf && CL1_IS_POS_INF(v[i]))
+        {
+            continue;
+        }
+        for (j = 0; j < n; ++j)
+        {
+            q[dst + (size_t)j * qrows] = (layout == CL1_ROW_MAJOR)
+                ? M[(size_t)i * (size_t)n + (size_t)j]
+                : M[(size_t)i + (size_t)j * (size_t)rows];
+        }
+        q[dst + (size_t)n * qrows] = v[i];
+        ++dst;
     }
+    return (int)(dst - (size_t)row0);
 }
 
 #ifndef CL1_NO_RESULT_CHECK
@@ -964,6 +970,19 @@ static int cl1_check_rows(const real *M, const real *v, int rows, int n,
             rec     -= (acc_real)mij * (acc_real)x[j];
             row_abs += CL1_ABS((acc_real)mij);
         }
+
+        /* f_i = +Inf: no constraint, left out of the tableau by
+           cl1_solve(), nothing to check, as long as the row itself is
+           finite (a NaN f_i is not +Inf and fails the checks below) */
+        if (kind == 2 && CL1_IS_POS_INF(v[i]))
+        {
+            if (!(row_abs - row_abs == 0))
+            {
+                return 0; /* Inf or NaN in that row of E */
+            }
+            continue;
+        }
+
         lim = rtol * (CL1_ABS((acc_real)v[i]) + xmax * row_abs);
 
         if (!(CL1_ABS(rec - (acc_real)r[i]) <= lim))
@@ -1056,6 +1075,7 @@ cl1_result_t cl1_solve(int k, int l, int m, int n,
                        int *iwork, size_t iwork_len)
 {
     int    klmd, klm2d, nklmd, n2d;
+    int    m_used = m;   /* rows of E in the tableau */
     int    kode = 0;
     int    iter;
     real   err  = 0;
@@ -1118,14 +1138,14 @@ cl1_result_t cl1_solve(int k, int l, int m, int n,
     /*     A b
        Q = C d
            E f   */
-    cl1_copy_rows(q, (size_t)klm2d, 0, n, A, b, k, layout);
+    (void)cl1_copy_rows(q, (size_t)klm2d, 0, n, A, b, k, layout, 0);
     if (l > 0)
     {
-        cl1_copy_rows(q, (size_t)klm2d, k, n, C, d, l, layout);
+        (void)cl1_copy_rows(q, (size_t)klm2d, k, n, C, d, l, layout, 0);
     }
     if (m > 0)
     {
-        cl1_copy_rows(q, (size_t)klm2d, k + l, n, E, f, m, layout);
+        m_used = cl1_copy_rows(q, (size_t)klm2d, k + l, n, E, f, m, layout, 1);
     }
 
     if (tolerance <= 0)
@@ -1134,8 +1154,23 @@ cl1_result_t cl1_solve(int k, int l, int m, int n,
     }
     iter = (max_iter > 0) ? max_iter : 10 * klmd;
 
-    cl1(k, l, m, n, klmd, klm2d, nklmd, n2d,
+    /* klmd etc. only dimension the arrays inside cl1(), they may exceed
+       k + l + m_used */
+    cl1(k, l, m_used, n, klmd, klm2d, nklmd, n2d,
         q, &kode, tolerance, &iter, x2, r, &err, cu, iu, s);
+
+    /* back to one residual per row of E; f_i - E_i x = +Inf for a row that
+       was left out. Backwards, in place: a row never moves up. */
+    if (m_used < m)
+    {
+        int src = k + l + m_used - 1;
+        int row;
+
+        for (row = m - 1; row >= 0; --row)
+        {
+            r[k + l + row] = CL1_IS_POS_INF(f[row]) ? f[row] : r[src--];
+        }
+    }
 
 #ifndef CL1_NO_RESULT_CHECK
     if (kode == CL1_OPT_SOL_FOUND &&
@@ -1177,5 +1212,6 @@ cl1_result_t cl1_solve(int k, int l, int m, int n,
 #undef cl1_extract_solution
 #undef cl1_solve
 #undef cl1_copy_rows
+#undef CL1_IS_POS_INF
 #undef cl1_check_rows
 #undef cl1_result_ok

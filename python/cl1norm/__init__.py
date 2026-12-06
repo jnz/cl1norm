@@ -22,7 +22,7 @@ import numpy as np
 
 from . import _cl1norm
 
-__version__ = "2.1.0"
+__version__ = "2.2.0"
 
 __all__ = ["solve", "solve_linf", "Result", "SolverError"]
 
@@ -138,9 +138,12 @@ def _prepare(A, b, C, d, E, f):
     if m == 0:
         E = f = None
 
-    for name, v in (("A", A), ("b", b), ("C", C), ("d", d), ("E", E), ("f", f)):
+    for name, v in (("A", A), ("b", b), ("C", C), ("d", d), ("E", E)):
         if v is not None and not np.isfinite(v).all():
             raise ValueError("%s contains NaN or Inf" % name)
+    # f = +inf is allowed: no upper bound, the row is left out
+    if f is not None and (np.isnan(f).any() or (f == -np.inf).any()):
+        raise ValueError("f contains NaN or -Inf (+Inf is allowed: no bound)")
 
     return A, b, C, d, E, f, dtype
 
@@ -177,7 +180,7 @@ def solve(A, b, C=None, d=None, E=None, f=None, *,
             ``l x n``. A single constraint can be given as a 1-D ``C`` and
             a scalar ``d``.
         E, f: optional inequality constraints ``E @ x <= f``, ``E`` is
-            ``m x n``.
+            ``m x n``. ``f`` may hold ``inf`` (no upper bound).
         tol: tolerance of the simplex method. ``None`` (or ``<= 0``) selects
             the default, 2e-11 in double and 1e-5 in single precision.
         maxiter: iteration limit. ``None`` (or ``<= 0``) selects
@@ -191,7 +194,8 @@ def solve(A, b, C=None, d=None, E=None, f=None, *,
         ``x`` (``n`` values), or a :class:`Result` if ``full_output`` is set.
 
     Raises:
-        ValueError: inconsistent shapes, or non-finite values in the input.
+        ValueError: inconsistent shapes, or NaN/Inf in the input (except
+            ``+inf`` in ``f``).
         SolverError: no optimal solution (infeasible constraints, rounding
             errors or iteration limit); ``err.result`` holds the attempt.
     """

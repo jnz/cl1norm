@@ -18,7 +18,7 @@ with linear equality and inequality constraints:
   `scipy.optimize.linprog`, scikit-learn, statsmodels, CVXPY. See [benchmarks](#speed)).
   From about ten thousand observations and higher other solvers are becoming faster.
 * **Ideal for embedded targets, and likely the best L1 solver there.** C99, no
-  `malloc()`, under 4 KB of flash (float) and less than 0.5 KB of stack. See
+  `malloc()`, under 5 KB of flash (float) and less than 0.5 KB of stack. See
   ([Embedded benchmark](#benchmark-embedded-arm-cortex-m4f)).
 * Can also solve **Chebyshev (L∞ / Linfinity)** problems.
 
@@ -226,7 +226,7 @@ from source, which needs a C compiler. From a checkout of this repository:
   constraint can be a 1-D row and a scalar: `C=[1, 0], d=1.2`.
 * If no optimal solution is found (infeasible constraints, rounding errors,
   iteration limit), `cl1norm.SolverError` is raised. Inconsistent shapes or
-  NaN/Inf raise `ValueError`.
+  NaN/Inf raise `ValueError`, except `inf` in `f` (no upper bound).
 * The GIL is released while solving, so threads can solve in parallel.
 * The call overhead of the Python layer is about 4 µs (mostly the numpy input
   checks).

@@ -402,6 +402,186 @@ TEST_TYPED(solve_result_check_rejects_nan)
     REQUIRE_TRUE(result != CL1_OPT_SOL_FOUND);
 }
 
+/* A feasible problem: C x = d and E x <= f hold at a random x_true, with a
+   little slack in E, so that some inequalities end up active. */
+template <typename T>
+static void fill_feasible(TestRandom& rng, SolveProblem<T>& p)
+{
+    std::vector<double> xt((size_t)p.n);
+    int i, j;
+
+    for (j = 0; j < p.n; ++j) xt[(size_t)j] = rng.next_double(-2.0, 2.0);
+    for (i = 0; i < p.k; ++i)
+    {
+        double s = 0;
+        for (j = 0; j < p.n; ++j)
+        {
+            p.A[(size_t)(i + j * p.k)] = (T)rng.next_double();
+            s += (double)p.A[(size_t)(i + j * p.k)] * xt[(size_t)j];
+        }
+        p.b[(size_t)i] = (T)(s + rng.next_double(-0.1, 0.1));
+    }
+    for (i = 0; i < p.l; ++i)
+    {
+        double s = 0;
+        for (j = 0; j < p.n; ++j)
+        {
+            p.C[(size_t)(i + j * p.l)] = (T)rng.next_double();
+            s += (double)p.C[(size_t)(i + j * p.l)] * xt[(size_t)j];
+        }
+        p.d[(size_t)i] = (T)s;
+    }
+    for (i = 0; i < p.m; ++i)
+    {
+        double s = 0;
+        for (j = 0; j < p.n; ++j)
+        {
+            p.E[(size_t)(i + j * p.m)] = (T)rng.next_double();
+            s += (double)p.E[(size_t)(i + j * p.m)] * xt[(size_t)j];
+        }
+        p.f[(size_t)i] = (T)(s + rng.next_double(0.0, 0.1));
+    }
+}
+
+/* the same problem without row `row` of E, f */
+template <typename T>
+static SolveProblem<T> without_e_row(const SolveProblem<T>& p, int row)
+{
+    SolveProblem<T> q(p.k, p.l, p.m - 1, p.n);
+    int i, j;
+
+    q.A = p.A; q.b = p.b; q.C = p.C; q.d = p.d;
+    for (i = 0; i < p.m; ++i)
+    {
+        const int r = (i < row) ? i : i - 1;
+        if (i == row) continue;
+        for (j = 0; j < p.n; ++j)
+        {
+            q.E[(size_t)(r + j * q.m)] = p.E[(size_t)(i + j * p.m)];
+        }
+        q.f[(size_t)r] = p.f[(size_t)i];
+    }
+    return q;
+}
+
+/* f_i = +Inf means "no upper bound": the solver treats E_i x <= +Inf as
+   absent, and the result check must accept that. Same objective as the
+   problem without that row. */
+TEST_TYPED(solve_inf_upper_bound_is_no_constraint)
+{
+    const double rel = (sizeof(T) == sizeof(double)) ? 1e-9 : 1e-4;
+    TestRandom rng(4242u);
+    int trial;
+
+    for (trial = 0; trial < 1000; ++trial)
+    {
+        const int k = rng.next_int(2, 10);
+        const int m = rng.next_int(1, 4);
+        const int n = rng.next_int(1, 5);
+        const int l = rng.next_int(0, n - 1 < 2 ? n - 1 : 2);
+        SolveProblem<T> p(k, l, m, n);
+        int row;
+
+        fill_feasible(rng, p);
+        row = rng.next_int(0, p.m - 1);
+        p.f[(size_t)row] = std::numeric_limits<T>::infinity();
+
+        SolveProblem<T> q = without_e_row(p, row);
+        const cl1_result_t rq = q.solve();
+        const cl1_result_t rp = p.solve();
+        if (rq != CL1_OPT_SOL_FOUND)
+        {
+            continue; /* rounding trouble of the reduced problem, not ours */
+        }
+        REQUIRE_EQ_INT(rp, CL1_OPT_SOL_FOUND);
+        CHECK_NEAR(p.error, q.error, rel * (1.0 + fabs((double)q.error)));
+    }
+}
+
+/* f_i = -Inf: E_i x <= -Inf can not hold */
+TEST_TYPED(solve_minus_inf_upper_bound_is_infeasible)
+{
+    TestRandom rng(4343u);
+    int trial;
+
+    for (trial = 0; trial < 200; ++trial)
+    {
+        const int k = rng.next_int(2, 10);
+        const int m = rng.next_int(1, 4);
+        const int n = rng.next_int(1, 5);
+        SolveProblem<T> p(k, 0, m, n);
+
+        fill_feasible(rng, p);
+        p.f[(size_t)rng.next_int(0, p.m - 1)] = -std::numeric_limits<T>::infinity();
+        REQUIRE_TRUE(p.solve() != CL1_OPT_SOL_FOUND);
+    }
+}
+
+/* +Inf in f only switches off a finite row: Inf or NaN in that row of E is
+   still bad data */
+TEST_TYPED(solve_inf_upper_bound_with_non_finite_row_is_rejected)
+{
+    SolveProblem<T> p(3, 0, 1, 2);
+    TestRandom rng(4444u);
+
+    fill_feasible(rng, p);
+    p.f[0] = std::numeric_limits<T>::infinity();
+    p.E[0] = std::numeric_limits<T>::infinity();
+    REQUIRE_TRUE(p.solve() != CL1_OPT_SOL_FOUND);
+    p.E[0] = std::numeric_limits<T>::quiet_NaN();
+    REQUIRE_TRUE(p.solve() != CL1_OPT_SOL_FOUND);
+}
+
+/* NaN and +-Inf anywhere in the data (except +Inf in f, see above): the
+   solver terminates within the iteration limit, never reports an optimal
+   solution, and (in the sanitizer build) never touches memory outside the
+   workspace. */
+TEST_TYPED(solve_non_finite_input_never_optimal)
+{
+    const T bad[3] = { std::numeric_limits<T>::quiet_NaN(),
+                       std::numeric_limits<T>::infinity(),
+                       -std::numeric_limits<T>::infinity() };
+    TestRandom rng(5151u);
+    int trial;
+
+    for (trial = 0; trial < 3000; ++trial)
+    {
+        const int k = rng.next_int(1, 10);
+        const int l = rng.next_int(0, 3);
+        const int m = rng.next_int(0, 4);
+        const int n = rng.next_int(1, 5);
+        SolveProblem<T> p(k, l, m, n);
+        const int total = p.k * p.n + p.k + p.l * p.n + p.l + p.m * p.n + p.m;
+        const int nbad = rng.next_int(1, 3);
+        int q;
+
+        fill_feasible(rng, p);
+        for (q = 0; q < nbad; ++q)
+        {
+            int pos = rng.next_int(0, total - 1);
+            T v = bad[rng.next_int(0, 2)];
+            std::vector<T>* arr[6] = { &p.A, &p.b, &p.C, &p.d, &p.E, &p.f };
+            int a = 0;
+
+            while (pos >= (int)arr[a]->size())
+            {
+                pos -= (int)arr[a]->size();
+                ++a;
+            }
+            if (a == 5 && v > 0)
+            {
+                v = bad[0]; /* +Inf in f is a valid "no bound" */
+            }
+            (*arr[a])[(size_t)pos] = v;
+        }
+
+        const cl1_result_t r = p.solve();
+        REQUIRE_TRUE(r == CL1_NO_SOL_FOUND || r == CL1_ROUNDING_ERRORS ||
+                     r == CL1_MAX_ITER);
+        REQUIRE_TRUE(p.iterations <= 10 * (p.k + p.l + p.m));
+    }
+}
+
 /* ------------------------------------------------------------------------ */
 /* layout                                                                    */
 /* ------------------------------------------------------------------------ */

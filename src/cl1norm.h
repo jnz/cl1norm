@@ -171,6 +171,8 @@ typedef enum cl1_layout_enum
  *   A, b         k x n matrix and k vector (required).
  *   C, d         l x n matrix and l vector (ignored and may be NULL if l == 0).
  *   E, f         m x n matrix and m vector (ignored and may be NULL if m == 0).
+ *                f_i = +Inf means no upper bound: that row is left out
+ *                (its residual is +Inf).
  *   layout       memory layout of A, C and E: CL1_COL_MAJOR or CL1_ROW_MAJOR.
  *                The inputs are never modified, they are copied into the
  *                workspace (the solver works in place on its tableau).
@@ -207,6 +209,10 @@ typedef enum cl1_layout_enum
  * iteration. Both tolerances can be set at compile time, and
  * -DCL1_NO_RESULT_CHECK removes the check. The low level cl1_c_*() does not
  * check its result.
+ *
+ * NaN or Inf in the data (other than +Inf in f) never comes back as an
+ * optimal solution: the solver ends with CL1_NO_SOL_FOUND or
+ * CL1_ROUNDING_ERRORS, or the result check catches it.
  *
  * For the KODE=1 sign restrictions use the low level cl1_c_*() below.
  */

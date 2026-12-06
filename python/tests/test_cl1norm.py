@@ -126,6 +126,27 @@ def test_non_finite_input():
     b[2] = np.nan
     with pytest.raises(ValueError, match="NaN or Inf"):
         cl1norm.solve(A, b)
+    for bad in (np.nan, -np.inf):
+        with pytest.raises(ValueError, match="f contains NaN or -Inf"):
+            cl1norm.solve(A, B, E=[[0, 1], [1, 0]], f=[0.4, bad])
+
+
+@pytest.mark.parametrize("dtype", [np.float64, np.float32])
+def test_inf_upper_bound_is_no_constraint(dtype):
+    """f = inf: that row is left out, also next to equality constraints."""
+    A_, B_ = A.astype(dtype), B.astype(dtype)
+    C, d = np.array([[1.0, 1.0]], dtype), np.array([1.6], dtype)
+    E = np.array([[0.0, 1.0], [1.0, 0.0]], dtype)
+    f = np.array([0.4, np.inf], dtype)
+    r = cl1norm.solve(A_, B_, C, d, E, f, full_output=True)
+    r1 = cl1norm.solve(A_, B_, C, d, E[:1], f[:1], full_output=True)
+    np.testing.assert_array_equal(r.x, r1.x)
+    assert r.error == r1.error
+    assert r.residuals[-1] == np.inf
+    np.testing.assert_array_equal(r.residuals[:-1], r1.residuals)
+    # the same for the Chebyshev fit
+    x = cl1norm.solve_linf(A_, B_, C, d, E, f)
+    np.testing.assert_array_equal(x, cl1norm.solve_linf(A_, B_, C, d, E[:1], f[:1]))
 
 
 def test_complex_input():

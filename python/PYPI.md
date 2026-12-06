@@ -85,7 +85,7 @@ x_inf = cl1norm.solve_linf(A, y)             # array([4. , 0.5]): outlier domina
   attempt. Every optimal result is checked against the input data, so a
   solution broken by rounding errors (mostly a float32 problem) raises as
   well instead of coming back as optimal. Inconsistent shapes or NaN/Inf
-  raise `ValueError`.
+  raise `ValueError`, except `inf` in `f` (no upper bound).
 * float32 inputs (all of them) are solved in single precision, everything
   else in double precision.
 * The GIL is released while solving.

@@ -40,6 +40,15 @@ assert(abs(info(2) - sum(abs(b - A*x))) < tol, 'constrained: sum of residuals');
 x = cl1norm(A, b, [], [], E, f);
 assert(E*x <= f + tol, 'inequality only: feasibility');
 
+% f = Inf means no upper bound: that row is left out, also next to C*x = d
+[x1, res1, i1] = cl1norm(A, b, C, d, E, f);
+[x2, res2, i2] = cl1norm(A, b, C, d, [E; 1 0], [f; Inf]);
+assert(i2(1) == 0, 'Inf bound: status');
+assert(isequal(x1, x2) && isequal(i1, i2), 'Inf bound: same as without the row');
+assert(isequal(res2, [res1; Inf]), 'Inf bound: residual of that row is Inf');
+[~, ~, info] = cl1norm(A, b, C, d, [E; 1 0], [f; -Inf]);
+assert(info(1) ~= 0, '-Inf bound: no solution');
+
 % tolerance and maxiter <= 0 select the defaults
 [x0, ~, i0] = cl1norm(A, b);
 [x1, ~, i1] = cl1norm(A, b, [], [], [], [], 0, 0);
