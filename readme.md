@@ -121,6 +121,44 @@ Run times in milliseconds (ms):
   beat up to a few thousand observations, and interior point methods win for
   large problems.
 
+### Benchmark: Python
+
+What a Python user gets: the whole call from numpy arrays to the solution,
+including the formulation of the LP for the other packages. Same problems and
+CPU as above, run times in milliseconds (ms):
+
+| problem (k × n)        | cl1norm | linprog | sklearn | statsmodels | CVXPY |
+|------------------------|--------:|--------:|--------:|------------:|------:|
+| fit 20×2               |   0.006 |     1.2 |     1.5 |        0.61 |   1.8 |
+| fit 200×10             |    0.15 |     4.6 |     5.5 |         3.3 |   4.4 |
+| constr 100×10 l3 m20   |   0.080 |     3.0 |       – |           – |   3.5 |
+| fit 1000×20            |     3.0 |      60 |      67 |          12 |    32 |
+| constr 2000×10 l3 m20  |     4.5 |     124 |       – |           – |    32 |
+| fit 10000×5            |      56 |    2163 |       – |          14 |   112 |
+
+Chebyshev (L∞) fit, `cl1norm.solve_linf`, same problems:
+
+| problem (k × n)        | cl1norm | linprog | CVXPY |
+|------------------------|--------:|--------:|------:|
+| fit 20×2               |   0.016 |    0.77 |   1.8 |
+| fit 200×10             |    0.12 |     2.2 |   3.9 |
+| constr 100×10 l3 m20   |   0.074 |     2.0 |   3.4 |
+| fit 1000×20            |     2.0 |      16 |    23 |
+| constr 2000×10 l3 m20  |     2.3 |      24 |    27 |
+| fit 10000×5            |      22 |      56 |    80 |
+
+* linprog: `scipy.optimize.linprog` (HiGHS) with the usual LP formulation;
+  sklearn: `QuantileRegressor(quantile=0.5, alpha=0)`, which calls linprog;
+  statsmodels: `QuantReg(q=0.5)`, an approximate IRLS method; CVXPY:
+  `norm1` / `norm(·, "inf")` with its default solver (Clarabel). sklearn
+  and statsmodels have no constraints, sklearn is left out where its dense
+  LP matrix gets too large.
+* scipy 1.18, scikit-learn 1.9, statsmodels 0.15, CVXPY 1.9, HiGHS 1.16;
+  cl1norm: the C extension of the PyPI wheel.
+* cl1norm is 20 to 100 times faster up to a few hundred observations and
+  still ahead at a few thousand; for 10000 observations the IRLS of
+  statsmodels wins (with an approximate result).
+
 ### Benchmark: Embedded ARM Cortex-M4F
 
 The same benchmark on an STM32F429 (ARM Cortex-M4F with single precision FPU, 180
@@ -162,6 +200,7 @@ The solver is a `.c` core with optional wrappers on top. Pick what you need:
 | `src/cl1norm_eigen.h`   | C++ interface for Eigen                            | C++/Eigen      |
 | `src/cl1norm_eigen.cpp` | C++ wrapper                                        | C++/Eigen      |
 | `src/cl1norm_mex.c`     | MATLAB gateway                                     | MATLAB         |
+| `src/cl1norm_linf.m`    | Chebyshev (L∞) fit, calls the mex file             | MATLAB         |
 | `python/cl1norm/`       | Python package (C extension + numpy wrapper)       | Python         |
 
 
@@ -176,7 +215,8 @@ Pre-compiled binaries for Linux (`.mexa64`), Windows (`.mexw64`) and macOS on
 Apple silicon (`.mexmaca64`) are attached to the
 [releases](https://github.com/jnz/cl1norm/releases). They are built with
 MATLAB R2023b and work with R2023b and later. Put the file for your platform
-on the MATLAB path.
+on the MATLAB path, and `cl1norm_linf.m` (also attached, or from `src/`) for
+the [Chebyshev (L∞) fit](#chebyshev-l-fit).
 
 On macOS, a downloaded mex file is blocked by Gatekeeper until the quarantine
 flag is removed:
@@ -209,6 +249,11 @@ On Linux the following script might help to compile the .mex file:
     simplexinfo(2): Minimum sum of absolute values of the residuals.
     simplexinfo(3): Number of simplex iterations.
 
+    Usage: [x, res, info] = cl1norm_linf(A, B, C, D, E, F, tol, maxiter);
+
+    The same arguments and outputs, but minimizes max(abs(B - A*x)) (the
+    Chebyshev fit); info(2) is this minimum. Needs src/cl1norm_linf.m.
+
 Python
 ------
 
@@ -235,6 +280,7 @@ so take numpy from apt there (works on 64-bit too):
     x = cl1norm.solve(A, b, C, d, E, f)              # C @ x = d, E @ x <= f
     r = cl1norm.solve(A, b, full_output=True)        # r.x, r.residuals, r.error,
                                                      # r.iterations, r.status
+    x = cl1norm.solve_linf(A, b, C, d, E, f)         # min max(|b - A @ x|)
 
 * `C`/`d` and `E`/`f` are optional (`None`), and come in pairs. A single
   constraint can be a 1-D row and a scalar: `C=[1, 0], d=1.2`.
@@ -554,8 +600,11 @@ $$
 \min_{x} \max_{i} \left| b_i - \sum_{j=1}^{n} A_{ij} x_j \right|
 $$
 
-As an L1 problem in z = [x; *t*]: minimize |*t*| subject to
--*t* ≤ b - A\*x ≤ *t*:
+`cl1norm.solve_linf` (Python) and `cl1norm_linf.m` (MATLAB) solve it, with
+the arguments and outputs of `cl1norm.solve` and `cl1norm`, constraints
+included; the error they report is the maximum instead of the sum. In C, the
+problem is set up by hand, as an L1 problem in z = [x; *t*]: minimize |*t*|
+subject to -*t* ≤ b - A\*x ≤ *t*:
 
                     n      1
                +--------+----+
@@ -581,38 +630,20 @@ test problem of Algorithm 495, see [References](#references)).
 import numpy as np
 import cl1norm
 
-
-def solve_linf(A, b, C=None, d=None):
-    """Minimize max|b - A @ x| (optionally with C @ x = d) with cl1norm.
-
-    L1 problem in z = [x, t]: minimize |t| subject to -t <= b - A @ x <= t.
-    """
-    k, n = A.shape
-    obj = np.zeros((1, n + 1))
-    obj[0, n] = 1.0                                  # the only 'observation': |t|
-    E = np.block([[A, -np.ones((k, 1))],             #  A @ x - t <=  b
-                  [-A, -np.ones((k, 1))]])           # -A @ x - t <= -b
-    f = np.r_[b, -b]
-    if C is not None:
-        C = np.c_[np.atleast_2d(C), np.zeros(len(d))]  # t not in C @ x = d
-    z = cl1norm.solve(obj, [0.0], C, d, E, f)
-    return z[:n], z[n]
-
-
 # approximate exp(z) on [0, 1] by a cubic polynomial, 51 points
 z = np.linspace(0.0, 1.0, 51)
 A = np.vander(z, 4, increasing=True)                 # 1, z, z^2, z^3
 b = np.exp(z)
 
-x, err = solve_linf(A, b)
-print("Linf:  ", np.round(x, 6), f"max error {err:.4e}")
+r = cl1norm.solve_linf(A, b, full_output=True)       # min max(|b - A @ x|)
+print("Linf:  ", np.round(r.x, 6), f"max error {r.error:.4e}")
 
 x2 = np.linalg.lstsq(A, b, rcond=None)[0]
 print("L2:    ", np.round(x2, 6), f"max error {np.abs(b - A @ x2).max():.4e}")
 
 # with a constraint: exact at z = 0, i.e. p(0) = x[0] = 1
-x, err = solve_linf(A, b, C=[1, 0, 0, 0], d=[1.0])
-print("p(0)=1:", np.round(x, 6), f"max error {err:.4e}")
+r = cl1norm.solve_linf(A, b, C=[1, 0, 0, 0], d=1.0, full_output=True)
+print("p(0)=1:", np.round(r.x, 6), f"max error {r.error:.4e}")
 ```
 
 ```
@@ -705,16 +736,14 @@ max |exp(z) - p(z)| = 5.4415e-04
 z = linspace(0, 1, 51)';
 A = [ones(size(z)) z z.^2 z.^3];   % k x n = 51 x 4
 b = exp(z);
-[k, n] = size(A);
 
-% L1 problem in [x; t]: minimize |t| subject to -t <= b - A*x <= t
-obj = [zeros(1, n) 1];             % the only 'observation': |t|
-E = [A -ones(k, 1); -A -ones(k, 1)];
-f = [b; -b];
-xt = cl1norm(obj, 0, [], [], E, f);
+% minimize max(|b - A*x|): src/cl1norm_linf.m, next to the cl1norm mex file
+[x, res, info] = cl1norm_linf(A, b);
+x                                  % [0.999456; 1.016609; 0.421677; 0.279996]
+maxerr = info(2)                   % 5.4415e-04
 
-x = xt(1:n)                        % [0.999456; 1.016609; 0.421677; 0.279996]
-maxerr = xt(n + 1)                 % 5.4415e-04
+% with a constraint: exact at z = 0, i.e. p(0) = x(1) = 1
+x0 = cl1norm_linf(A, b, [1 0 0 0], 1)  % [1; 1.012036; 0.430982; 0.274636]
 ```
 
 References

@@ -1,6 +1,7 @@
 name: release
 
-# Publishes a GitHub release with the MATLAB mex binaries. Triggered by
+# Publishes a GitHub release with the MATLAB mex binaries and
+# src/cl1norm_linf.m (the Chebyshev fit, a plain .m file). Triggered by
 # pushing a version tag:
 #
 #   git tag v2.0.0 && git push origin v2.0.0
@@ -30,6 +31,8 @@ jobs:
     permissions:
       contents: write   # create the release
     steps:
+      - uses: actions/checkout@v4   # for src/cl1norm_linf.m
+
       - uses: actions/download-artifact@v4
         with:
           pattern: cl1norm-*
@@ -41,13 +44,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          ls -l dist
+          ls -l dist src/cl1norm_linf.m
           flags=()
           case "$TAG" in
             *-*) flags+=(--prerelease) ;;
             *)   flags+=(--draft) ;;
           esac
-          gh release create "$TAG" dist/cl1norm.* \
+          gh release create "$TAG" dist/cl1norm.* src/cl1norm_linf.m \
             --repo "$GITHUB_REPOSITORY" \
             --title "cl1norm $TAG" \
             --generate-notes \

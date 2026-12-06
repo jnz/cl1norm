@@ -1,7 +1,8 @@
 name: mex
 
 # Builds the MATLAB mex module on Linux, Windows and macOS, runs a smoke test
-# in MATLAB (test/mex/test_cl1norm_mex.m) and the MATLAB example of the readme
+# in MATLAB (test/mex/test_cl1norm_mex.m), the test of src/cl1norm_linf.m
+# (test/mex/test_cl1norm_linf.m) and the MATLAB examples of the readme
 # (examples/check_example.m), and uploads the binaries as build artifacts.
 # Kept apart from tests.yml because installing MATLAB takes a few minutes: it
 # runs when the solver, the mex test or the examples change, or by hand
@@ -68,10 +69,10 @@ jobs:
           release: R2023b
           cache: true
 
-      - name: Build, run the smoke test and the readme example
+      - name: Build, run the tests and the readme examples
         uses: matlab-actions/run-command@v2
         with:
-          command: "addpath('test/mex'); build_cl1norm('mex-out'); addpath('mex-out'); test_cl1norm_mex; addpath('examples'); check_example"
+          command: "addpath('test/mex'); build_cl1norm('mex-out'); addpath('mex-out'); test_cl1norm_mex; test_cl1norm_linf; addpath('examples'); check_example"
 
       - uses: actions/upload-artifact@v4
         with:

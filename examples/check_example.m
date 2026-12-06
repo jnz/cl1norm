@@ -1,7 +1,9 @@
 % Runs the MATLAB examples of readme.md (example.m, linf.m) and checks their
-% results. Needs cl1norm.mex* on the path. Called by .github/workflows/mex.yml.
+% results. Needs cl1norm.mex* on the path, adds src/ for cl1norm_linf.m.
+% Called by .github/workflows/mex.yml.
 
 here = fileparts(mfilename('fullpath'));
+addpath(fullfile(here, '..', 'src'));
 
 set(groot, 'DefaultFigureVisible', 'off');    % example.m plots
 run(fullfile(here, 'example.m'));
@@ -23,4 +25,7 @@ assert(max(abs(x - [0.999456; 1.016609; 0.421677; 0.279996])) < 1e-6, ...
 assert(abs(maxerr - 5.4415e-4) < 1e-8, 'linf.m: max error is wrong');
 assert(abs(max(abs(b - A*x)) - maxerr) < 1e-12, ...
        'linf.m: max error does not match the residuals');
+assert(info(1) == 0, 'linf.m: no optimal solution');
+assert(max(abs(x0 - [1; 1.012036; 0.430982; 0.274636])) < 1e-6, ...
+       'linf.m: constrained x0 is wrong');
 disp('linf.m: OK');

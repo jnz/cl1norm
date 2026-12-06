@@ -162,6 +162,103 @@ def test_against_linear_program():
         assert r.error == pytest.approx(lp.fun, rel=1e-9, abs=1e-9)
 
 
+# Chebyshev fit of the readme: a cubic polynomial for exp(z) on [0, 1]
+Z = np.linspace(0.0, 1.0, 51)
+A_EXP = np.vander(Z, 4, increasing=True)
+B_EXP = np.exp(Z)
+X_EXP = [0.999456, 1.016609, 0.421677, 0.279996]
+
+
+def test_linf_fit():
+    r = cl1norm.solve_linf(A_EXP, B_EXP, full_output=True)
+    assert r.success and r.x.shape == (4,) and r.x.dtype == np.float64
+    np.testing.assert_allclose(r.x, X_EXP, atol=1e-6)
+    assert r.error == pytest.approx(5.4415e-4, abs=1e-8)
+    np.testing.assert_array_equal(r.residuals, B_EXP - A_EXP @ r.x)
+    assert r.error == pytest.approx(np.abs(r.residuals).max(), rel=1e-12)
+    # minimax: the largest error is attained at n + 1 = 5 points at least
+    assert (np.abs(r.residuals) > r.error * (1 - 1e-9)).sum() >= 5
+    x = cl1norm.solve_linf(A_EXP, B_EXP)
+    np.testing.assert_array_equal(x, r.x)
+
+
+def test_linf_constraints():
+    # exact at z = 0: p(0) = x[0] = 1 (the value printed by examples/linf.py)
+    r = cl1norm.solve_linf(A_EXP, B_EXP, C=[1, 0, 0, 0], d=1.0,
+                           full_output=True)
+    assert r.x[0] == pytest.approx(1.0, abs=1e-12)
+    assert r.residuals.shape == (52,)
+    assert r.residuals[51] == pytest.approx(0.0, abs=1e-12)  # d - C @ x
+    # with an active inequality: z^3 coefficient at most 0.2
+    E = [[0, 0, 0, 1]]
+    r2 = cl1norm.solve_linf(A_EXP, B_EXP, C=[1, 0, 0, 0], d=1.0, E=E, f=0.2,
+                            full_output=True)
+    assert r2.x[3] == pytest.approx(0.2, abs=1e-12)
+    assert r2.residuals.shape == (53,)
+    assert r2.residuals[52] == pytest.approx(0.0, abs=1e-12)  # f - E @ x
+    assert r2.error > r.error > 5.4415e-4
+    np.testing.assert_allclose(r2.residuals[:51], B_EXP - A_EXP @ r2.x,
+                               atol=0)
+
+
+def test_linf_float32():
+    r = cl1norm.solve_linf(A_EXP.astype(np.float32), B_EXP.astype(np.float32),
+                           full_output=True)
+    assert r.x.dtype == np.float32 and r.residuals.dtype == np.float32
+    np.testing.assert_allclose(r.x, X_EXP, atol=1e-3)
+    assert r.error == pytest.approx(5.4415e-4, rel=0.05)
+
+
+def test_linf_errors_like_solve():
+    with pytest.raises(ValueError, match="b must have 51 values"):
+        cl1norm.solve_linf(A_EXP, B_EXP[:5])
+    with pytest.raises(ValueError, match="C and d must be given together"):
+        cl1norm.solve_linf(A_EXP, B_EXP, C=[1, 0, 0, 0])
+    with pytest.raises(cl1norm.SolverError) as err:
+        cl1norm.solve_linf(A_EXP, B_EXP, C=[[1, 0, 0, 0]] * 2, d=[1.0, 2.0])
+    assert err.value.result.status == 1
+    assert err.value.result.x.shape == (4,)
+    assert err.value.result.residuals.shape == (53,)
+
+
+def test_linf_inputs_are_not_modified():
+    A0, b0 = A_EXP.copy(), B_EXP.copy()
+    cl1norm.solve_linf(A_EXP, B_EXP)
+    np.testing.assert_array_equal(A_EXP, A0)
+    np.testing.assert_array_equal(B_EXP, b0)
+
+
+def test_linf_against_linear_program():
+    """The minimax error on random problems equals the one of an LP solver."""
+    scipy_optimize = pytest.importorskip("scipy.optimize")
+    rng = np.random.default_rng(2)
+    for k, n, l, m in [(30, 3, 0, 0), (50, 5, 2, 4), (100, 10, 3, 10)]:
+        A_ = rng.standard_normal((k, n))
+        b_ = A_ @ rng.standard_normal(n) + rng.standard_normal(k)
+        C_ = rng.standard_normal((l, n))
+        d_ = rng.standard_normal(l)
+        E_ = rng.standard_normal((m, n))
+        f_ = np.abs(rng.standard_normal(m))  # x = 0 is feasible
+        r = cl1norm.solve_linf(A_, b_, C_, d_, E_, f_, full_output=True)
+        assert np.abs(C_ @ r.x - d_).max(initial=0) < 1e-9
+        assert (E_ @ r.x - f_).max(initial=-1) < 1e-9
+        assert r.error == pytest.approx(np.abs(b_ - A_ @ r.x).max(),
+                                        rel=1e-9)
+
+        # min t  s.t.  A x - t <= b, -A x - t <= -b, C x = d, E x <= f
+        c = np.r_[np.zeros(n), 1.0]
+        ones = np.ones((k, 1))
+        A_ub = np.vstack([np.hstack([A_, -ones]), np.hstack([-A_, -ones]),
+                          np.hstack([E_, np.zeros((m, 1))])])
+        lp = scipy_optimize.linprog(
+            c, A_ub=A_ub, b_ub=np.r_[b_, -b_, f_],
+            A_eq=np.hstack([C_, np.zeros((l, 1))]) if l else None,
+            b_eq=d_ if l else None,
+            bounds=[(None, None)] * (n + 1))
+        assert lp.success
+        assert r.error == pytest.approx(lp.fun, rel=1e-9, abs=1e-9)
+
+
 def test_docstring_example():
     failures, _ = doctest.testmod(cl1norm)
     assert failures == 0

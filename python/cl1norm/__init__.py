@@ -2,7 +2,8 @@
 
 Solves ``A @ x = b`` in the L1 sense, i.e. finds the ``x`` that minimizes
 ``sum(abs(b - A @ x))``, optionally subject to ``C @ x = d`` and
-``E @ x <= f``. Robust against outliers in ``b``.
+``E @ x <= f``. Robust against outliers in ``b``. :func:`solve_linf`
+minimizes ``max(abs(b - A @ x))`` (Chebyshev fit) instead.
 
 The solver is the Barrodale-Roberts simplex method (ACM Algorithm 552) in C,
 see https://github.com/jnz/cl1norm.
@@ -23,7 +24,7 @@ from . import _cl1norm
 
 __version__ = "2.1.0"
 
-__all__ = ["solve", "Result", "SolverError"]
+__all__ = ["solve", "solve_linf", "Result", "SolverError"]
 
 # return codes of cl1_solve_double() / cl1_solve_float() that come from the
 # solver itself; anything above is an argument error the wrapper prevents
@@ -99,38 +100,11 @@ def _vector(name, v, dtype, rows, matrix_name):
     return np.ascontiguousarray(v)
 
 
-def solve(A, b, C=None, d=None, E=None, f=None, *,
-          tol: Optional[float] = None, maxiter: Optional[int] = None,
-          full_output: bool = False):
-    """Solve ``A @ x = b`` in the L1 sense, optionally with constraints.
+def _prepare(A, b, C, d, E, f):
+    """Checks and converts the inputs of :func:`solve` / :func:`solve_linf`.
 
-    Minimizes ``sum(abs(b - A @ x))`` subject to ``C @ x = d`` and
-    ``E @ x <= f``.
-
-    Args:
-        A: ``k x n`` matrix, one row per observation.
-        b: ``k`` observations.
-        C, d: optional equality constraints ``C @ x = d``, ``C`` is
-            ``l x n``. A single constraint can be given as a 1-D ``C`` and
-            a scalar ``d``.
-        E, f: optional inequality constraints ``E @ x <= f``, ``E`` is
-            ``m x n``.
-        tol: tolerance of the simplex method. ``None`` (or ``<= 0``) selects
-            the default, 2e-11 in double and 1e-5 in single precision.
-        maxiter: iteration limit. ``None`` (or ``<= 0``) selects
-            ``10 * (k + l + m)``.
-        full_output: return a :class:`Result` instead of only ``x``.
-
-    Precision: float32 inputs (all of them) are solved in single precision,
-    everything else in double precision.
-
-    Returns:
-        ``x`` (``n`` values), or a :class:`Result` if ``full_output`` is set.
-
-    Raises:
-        ValueError: inconsistent shapes, or non-finite values in the input.
-        SolverError: no optimal solution (infeasible constraints, rounding
-            errors or iteration limit); ``err.result`` holds the attempt.
+    Returns ``(A, b, C, d, E, f, dtype)`` as contiguous arrays of one dtype;
+    ``C, d`` and ``E, f`` are ``None`` if not given or empty.
     """
     if (C is None) != (d is None):
         raise ValueError("C and d must be given together")
@@ -168,17 +142,119 @@ def solve(A, b, C=None, d=None, E=None, f=None, *,
         if v is not None and not np.isfinite(v).all():
             raise ValueError("%s contains NaN or Inf" % name)
 
+    return A, b, C, d, E, f, dtype
+
+
+def _run(A, b, C, d, E, f, dtype, tol, maxiter):
+    """Solves the prepared L1 problem, returns a :class:`Result`."""
+    k, n = A.shape
+    l = 0 if C is None else C.shape[0]
+    m = 0 if E is None else E.shape[0]
     x = np.empty(n, dtype=dtype)
     res = np.empty(k + l + m, dtype=dtype)
     status, error, iterations = _cl1norm.solve(
         k, l, m, n, A, b, C, d, E, f,
         0.0 if tol is None else float(tol),
         0 if maxiter is None else int(maxiter),
-        x, res, single)
+        x, res, dtype == np.float32)
     if status not in _MESSAGES:
         raise RuntimeError("cl1norm: internal error, return code %d" % status)
+    return Result(x, res, error, iterations, status)
 
-    result = Result(x, res, error, iterations, status)
-    if status != 0:
+
+def solve(A, b, C=None, d=None, E=None, f=None, *,
+          tol: Optional[float] = None, maxiter: Optional[int] = None,
+          full_output: bool = False):
+    """Solve ``A @ x = b`` in the L1 sense, optionally with constraints.
+
+    Minimizes ``sum(abs(b - A @ x))`` subject to ``C @ x = d`` and
+    ``E @ x <= f``.
+
+    Args:
+        A: ``k x n`` matrix, one row per observation.
+        b: ``k`` observations.
+        C, d: optional equality constraints ``C @ x = d``, ``C`` is
+            ``l x n``. A single constraint can be given as a 1-D ``C`` and
+            a scalar ``d``.
+        E, f: optional inequality constraints ``E @ x <= f``, ``E`` is
+            ``m x n``.
+        tol: tolerance of the simplex method. ``None`` (or ``<= 0``) selects
+            the default, 2e-11 in double and 1e-5 in single precision.
+        maxiter: iteration limit. ``None`` (or ``<= 0``) selects
+            ``10 * (k + l + m)``.
+        full_output: return a :class:`Result` instead of only ``x``.
+
+    Precision: float32 inputs (all of them) are solved in single precision,
+    everything else in double precision.
+
+    Returns:
+        ``x`` (``n`` values), or a :class:`Result` if ``full_output`` is set.
+
+    Raises:
+        ValueError: inconsistent shapes, or non-finite values in the input.
+        SolverError: no optimal solution (infeasible constraints, rounding
+            errors or iteration limit); ``err.result`` holds the attempt.
+    """
+    A, b, C, d, E, f, dtype = _prepare(A, b, C, d, E, f)
+    result = _run(A, b, C, d, E, f, dtype, tol, maxiter)
+    if result.status != 0:
+        raise SolverError(result)
+    return result if full_output else result.x
+
+
+def solve_linf(A, b, C=None, d=None, E=None, f=None, *,
+               tol: Optional[float] = None, maxiter: Optional[int] = None,
+               full_output: bool = False):
+    """Solve ``A @ x = b`` in the Chebyshev (L-infinity, minimax) sense.
+
+    Minimizes ``max(abs(b - A @ x))`` subject to ``C @ x = d`` and
+    ``E @ x <= f``. The arguments, return values and errors are those of
+    :func:`solve`; only the norm differs.
+
+    The problem is solved as an L1 problem in ``z = [x, t]``: minimize
+    ``|t|`` subject to ``-t <= b - A @ x <= t`` (``2k`` inequalities) and
+    the constraints of the original problem.
+
+    Args:
+        A, b, C, d, E, f, tol: as in :func:`solve`.
+        maxiter: iteration limit. ``None`` (or ``<= 0``) selects
+            ``10 * (1 + l + 2k + m)``, the default of the L1 problem.
+        full_output: return a :class:`Result` instead of only ``x``. Its
+            ``error`` is the minimum ``max(abs(b - A@x))``, its
+            ``residuals`` are ``[b - A@x, d - C@x, f - E@x]``.
+
+    Returns:
+        ``x`` (``n`` values), or a :class:`Result` if ``full_output`` is set.
+
+    Raises:
+        ValueError, TypeError, SolverError: as in :func:`solve`.
+    """
+    A, b, C, d, E, f, dtype = _prepare(A, b, C, d, E, f)
+    k, n = A.shape
+
+    def with_t(M, t_coef):  # append the column of t
+        return np.hstack([M, np.full((M.shape[0], 1), t_coef, dtype=dtype)])
+
+    obj = np.zeros((1, n + 1), dtype=dtype)
+    obj[0, n] = 1                             # the only observation: |t|
+    Ez = [with_t(A, -1), with_t(-A, -1)]      # A@x - t <= b, -A@x - t <= -b
+    fz = [b, -b]
+    if E is not None:
+        Ez.append(with_t(E, 0))
+        fz.append(f)
+    Cz = None if C is None else with_t(C, 0)
+    r = _run(obj, np.zeros(1, dtype=dtype), Cz, d,
+             np.ascontiguousarray(np.vstack(Ez)), np.concatenate(fz),
+             dtype, tol, maxiter)
+
+    x = r.x[:n].copy()
+    residuals = [b - A @ x]
+    if C is not None:
+        residuals.append(d - C @ x)
+    if E is not None:
+        residuals.append(f - E @ x)
+    result = Result(x, np.concatenate(residuals), float(r.x[n]),
+                    r.iterations, r.status)
+    if result.status != 0:
         raise SolverError(result)
     return result if full_output else x

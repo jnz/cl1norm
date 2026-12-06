@@ -2,13 +2,11 @@
 z = linspace(0, 1, 51)';
 A = [ones(size(z)) z z.^2 z.^3];   % k x n = 51 x 4
 b = exp(z);
-[k, n] = size(A);
 
-% L1 problem in [x; t]: minimize |t| subject to -t <= b - A*x <= t
-obj = [zeros(1, n) 1];             % the only 'observation': |t|
-E = [A -ones(k, 1); -A -ones(k, 1)];
-f = [b; -b];
-xt = cl1norm(obj, 0, [], [], E, f);
+% minimize max(|b - A*x|): src/cl1norm_linf.m, next to the cl1norm mex file
+[x, res, info] = cl1norm_linf(A, b);
+x                                  % [0.999456; 1.016609; 0.421677; 0.279996]
+maxerr = info(2)                   % 5.4415e-04
 
-x = xt(1:n)                        % [0.999456; 1.016609; 0.421677; 0.279996]
-maxerr = xt(n + 1)                 % 5.4415e-04
+% with a constraint: exact at z = 0, i.e. p(0) = x(1) = 1
+x0 = cl1norm_linf(A, b, [1 0 0 0], 1)  % [1; 1.012036; 0.430982; 0.274636]

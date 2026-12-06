@@ -56,6 +56,7 @@ Layout
 | `mexstub/mex.h`           | stub MEX API, lets the mex glue be type checked   |
 | `mex/build_cl1norm.m`     | builds the mex module (MATLAB)                    |
 | `mex/test_cl1norm_mex.m`  | smoke test of the built mex module (MATLAB)       |
+| `mex/test_cl1norm_linf.m` | test of `src/cl1norm_linf.m` (MATLAB)             |
 | `c_smoke.c`               | pure C build check: C compiler only, no heap      |
 | `third_party/eigen/`      | vendored Eigen subset (see its README)            |
 | `test_c_interface.cpp`    | tests for `cl1_c_double()` / `cl1_c_float()`      |
@@ -179,9 +180,11 @@ changing the solver kernel:
 * the MATLAB `mexFunction()` entry point is only *compiled* here, never run
   (see `make mexcheck`). The separate CI workflow `.github/workflows/mex.yml`
   builds it in MATLAB on Linux, Windows and macOS and runs
-  `mex/test_cl1norm_mex.m` (argument checks, defaults, outputs); locally:
+  `mex/test_cl1norm_mex.m` (argument checks, defaults, outputs) and
+  `mex/test_cl1norm_linf.m` (the Chebyshev helper `src/cl1norm_linf.m`);
+  locally:
 
-      addpath('test/mex'); build_cl1norm('mex-out'); addpath('mex-out'); test_cl1norm_mex
+      addpath('test/mex'); build_cl1norm('mex-out'); addpath('mex-out'); test_cl1norm_mex; test_cl1norm_linf
 
 Coverage
 --------
