@@ -1,19 +1,35 @@
 #!/usr/bin/env python3
-"""Keeps the "Examples" section of readme.md and this folder in step.
+"""Keeps the code examples of readme.md and this folder in step.
 
-1. Every code block of the section (```c, ```cpp, ```python, ```matlab)
-   must be identical to its file in this folder.
-2. The output block after the C, the C++ and the Python example (the lines
-   that do not start with "$ ") must match what the program prints. Numbers
-   are compared with a small tolerance, so a residual of 2e-16 instead of 0
-   on another compiler or CPU does not count as a difference.
+In readme.md every example is a code block preceded by a marker comment
+naming its file, optionally followed by a plain block with its output:
 
-Usage: python3 check.py [--c BIN] [--cpp BIN] [--python]
+    <!-- examples/example.c -->
+    ```c
+    ...the code...
+    ```
 
-The output of an example is only checked if its runner is given: --c and
---cpp name the built programs (make check passes both), --python runs
-example.py with this interpreter (needs the cl1norm package installed).
-Without runners only the code blocks are compared.
+    ```
+    $ cc ...           (lines starting with "$ " are commands, not output)
+    ...the output...
+    ```
+
+1. Every marked code block must be identical to its file in this folder,
+   and every example file (.c, .cpp, .py, .m; check_* excluded) must be
+   shown in readme.md.
+2. An output block must match what the example prints, if a runner for it
+   is given. Numbers are compared with a small tolerance, so a residual of
+   2e-16 instead of 0 on another compiler or CPU does not count as a
+   difference.
+
+Usage: python3 check.py [--run FILE=PROGRAM ...] [--python]
+
+  --run example.c=./build/example_c   run this program for examples/example.c
+                                      (make check passes all C/C++ examples)
+  --python                            run the .py examples with this
+                                      interpreter (needs cl1norm installed)
+
+Without runners only the code is compared.
 """
 
 import argparse
@@ -24,25 +40,14 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 README = os.path.join(HERE, "..", "readme.md")
-
-# language tag of a code block -> file in this folder
-SOURCES = {"c": "example.c", "cpp": "example_eigen.cpp",
-           "python": "example.py", "matlab": "example.m"}
-
+EXTENSIONS = (".c", ".cpp", ".py", ".m")
 TOL = 1e-9
 
-
-def examples_section(text):
-    # the section ends at the next setext heading ("Name" + "----" line)
-    m = re.search(r"^Examples\n-+\n(.*?)(?=^\S[^\n]*\n-+\n|\Z)", text, re.S | re.M)
-    if not m:
-        sys.exit("check.py: no 'Examples' section in readme.md")
-    return m.group(1)
-
-
-def code_blocks(section):
-    """(language, content) of every fenced code block, in order."""
-    return re.findall(r"^```(\w*)\n(.*?)^```\n", section, re.S | re.M)
+BLOCK = re.compile(
+    r"^<!-- examples/([\w.]+) -->\n"      # marker
+    r"```\w*\n(.*?)^```\n"                # code block
+    r"(?:\n```\n(.*?)^```\n)?",           # optional output block
+    re.S | re.M)
 
 
 def numbers_match(expected, actual):
@@ -60,68 +65,78 @@ def numbers_match(expected, actual):
     return True
 
 
+def read(path):
+    with open(path, encoding="utf-8", newline="") as f:
+        return f.read().replace("\r\n", "\n")
+
+
 def main():
     parser = argparse.ArgumentParser(
-        description="Check the Examples section of readme.md against examples/.")
-    parser.add_argument("--c", metavar="BIN", help="built C example")
-    parser.add_argument("--cpp", metavar="BIN", help="built C++ example")
+        description="Check the code examples of readme.md against examples/.")
+    parser.add_argument("--run", action="append", default=[],
+                        metavar="FILE=PROGRAM",
+                        help="program that runs examples/FILE")
     parser.add_argument("--python", action="store_true",
-                        help="run example.py (needs cl1norm installed)")
+                        help="run the .py examples (needs cl1norm installed)")
     args = parser.parse_args()
     runners = {}
-    if args.c:
-        runners["c"] = [args.c]
-    if args.cpp:
-        runners["cpp"] = [args.cpp]
-    if args.python:
-        runners["python"] = [sys.executable, os.path.join(HERE, "example.py")]
-
-    with open(README, encoding="utf-8", newline="") as f:
-        text = f.read().replace("\r\n", "\n")
-    blocks = code_blocks(examples_section(text))
+    for item in args.run:
+        name, _, program = item.partition("=")
+        if not program:
+            parser.error("--run needs FILE=PROGRAM, got %r" % item)
+        runners[name] = [program]
 
     failed = False
-    seen = set()
+    shown = set()
     checked = []
-    last_lang = None
-    for lang, content in blocks:
-        if lang in SOURCES:
-            path = os.path.join(HERE, SOURCES[lang])
-            with open(path, encoding="utf-8", newline="") as f:
-                source = f.read().replace("\r\n", "\n")
-            if content != source:
-                print("readme.md: the ```%s block differs from examples/%s"
-                      % (lang, SOURCES[lang]))
-                failed = True
-            seen.add(lang)
-            last_lang = lang
-        elif lang == "" and last_lang in ("c", "cpp", "python"):
-            seen.add(last_lang + " output")
-            if last_lang in runners:
-                expected = "\n".join(line for line in content.splitlines()
-                                     if not line.startswith("$ "))
-                cmd = runners[last_lang]
-                run = subprocess.run(cmd, stdout=subprocess.PIPE,
-                                     universal_newlines=True)
-                if run.returncode != 0 or not numbers_match(expected, run.stdout):
-                    print("readme.md: the output after the ```%s block differs "
-                          "from %s (exit code %d):\n--- readme\n%s\n"
-                          "--- program\n%s"
-                          % (last_lang, " ".join(cmd), run.returncode,
-                             expected, run.stdout))
-                    failed = True
-                checked.append(last_lang)
-            last_lang = None
-
-    for want in list(SOURCES) + ["c output", "cpp output", "python output"]:
-        if want not in seen:
-            print("readme.md: no %s block in the Examples section" % want)
+    for name, code, output in BLOCK.findall(read(README)):
+        shown.add(name)
+        path = os.path.join(HERE, name)
+        if not os.path.exists(path):
+            print("readme.md: examples/%s does not exist" % name)
             failed = True
+            continue
+        if code != read(path):
+            print("readme.md: the code block differs from examples/%s" % name)
+            failed = True
+
+        cmd = runners.get(name)
+        if cmd is None and args.python and name.endswith(".py"):
+            cmd = [sys.executable, path]
+        if cmd is None or not output:
+            continue
+        expected = "\n".join(line for line in output.splitlines()
+                             if not line.startswith("$ "))
+        run = subprocess.run(cmd, stdout=subprocess.PIPE,
+                             universal_newlines=True)
+        if run.returncode != 0 or not numbers_match(expected, run.stdout):
+            print("readme.md: the output of examples/%s differs from %s "
+                  "(exit code %d):\n--- readme\n%s\n--- program\n%s"
+                  % (name, " ".join(cmd), run.returncode, expected,
+                     run.stdout))
+            failed = True
+        checked.append(name)
+
+    for name in sorted(os.listdir(HERE)):
+        if (name.endswith(EXTENSIONS) and not name.startswith("check")
+                and name not in shown):
+            print("readme.md: examples/%s is not shown (no marker)" % name)
+            failed = True
+    for name in runners:
+        if name not in checked:
+            print("readme.md: no output block for examples/%s" % name)
+            failed = True
+    if args.python:
+        for name in sorted(shown):
+            if name.endswith(".py") and name not in checked:
+                print("readme.md: no output block for examples/%s" % name)
+                failed = True
 
     if failed:
         sys.exit(1)
-    print("readme.md examples match examples/%s"
-          % (" and the output of: " + ", ".join(checked) if checked else ""))
+    print("readme.md shows examples/%s%s"
+          % (", ".join(sorted(shown)),
+             "; output checked: " + ", ".join(checked) if checked else ""))
 
 
 if __name__ == "__main__":

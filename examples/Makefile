@@ -1,7 +1,8 @@
 # ---------------------------------------------------------------------------
 # cl1norm examples (the same code as in the Examples section of readme.md)
 #
-#   make            build and run the C and the C++ (Eigen) example
+#   make            build and run the C, the C++ (Eigen) and the L-infinity
+#                   (linf.c) example
 #   make check      also check that readme.md shows exactly these files and
 #                   their output (needs python3)
 #   make clean      remove the build directory
@@ -10,9 +11,10 @@
 # Point it somewhere else with  make EIGEN_DIR=/usr/include/eigen3
 # (Eigen 5 needs CXXFLAGS='-std=c++14 -O2').
 #
-# example.py is the Python example (pip install cl1norm, or pip install .
-# in the repository root), example.m the MATLAB example (cl1norm.mex* on the
-# path). The CI checks both: .github/workflows/tests.yml and mex.yml.
+# The .py files are the Python examples (pip install cl1norm, or pip install
+# . in the repository root), the .m files the MATLAB examples (cl1norm.mex*
+# on the path). The CI checks them too: .github/workflows/tests.yml and
+# mex.yml (check_example.m).
 # ---------------------------------------------------------------------------
 
 SHELL := /bin/sh
@@ -46,17 +48,21 @@ CORE_DEPS := $(SRC_DIR)/cl1norm.c $(SRC_DIR)/cl1norm_impl.inc $(SRC_DIR)/cl1norm
 
 BIN_C     := $(BUILD_DIR)/example_c$(EXE)
 BIN_EIGEN := $(BUILD_DIR)/example_eigen$(EXE)
+BIN_LINF  := $(BUILD_DIR)/linf$(EXE)
+LDLIBS    := -lm
 
 .PHONY: all run check clean
 
 all: run
 
-run: $(BIN_C) $(BIN_EIGEN)
+run: $(BIN_C) $(BIN_EIGEN) $(BIN_LINF)
 	./$(BIN_C)
 	./$(BIN_EIGEN)
+	./$(BIN_LINF)
 
-check: $(BIN_C) $(BIN_EIGEN)
-	$(PYTHON) check.py --c ./$(BIN_C) --cpp ./$(BIN_EIGEN)
+check: $(BIN_C) $(BIN_EIGEN) $(BIN_LINF)
+	$(PYTHON) check.py --run example.c=./$(BIN_C) \
+	    --run example_eigen.cpp=./$(BIN_EIGEN) --run linf.c=./$(BIN_LINF)
 
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
@@ -65,7 +71,10 @@ $(BUILD_DIR)/cl1norm.o: $(CORE_DEPS) | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $(SRC_DIR)/cl1norm.c -o $@
 
 $(BIN_C): example.c $(CORE_DEPS) | $(BUILD_DIR)
-	$(CC) $(CFLAGS) -I$(SRC_DIR) example.c $(SRC_DIR)/cl1norm.c -o $@
+	$(CC) $(CFLAGS) -I$(SRC_DIR) example.c $(SRC_DIR)/cl1norm.c -o $@ $(LDLIBS)
+
+$(BIN_LINF): linf.c $(CORE_DEPS) | $(BUILD_DIR)
+	$(CC) $(CFLAGS) -I$(SRC_DIR) linf.c $(SRC_DIR)/cl1norm.c -o $@ $(LDLIBS)
 
 $(BIN_EIGEN): example_eigen.cpp $(SRC_DIR)/cl1norm_eigen.cpp $(SRC_DIR)/cl1norm_eigen.h \
               $(BUILD_DIR)/cl1norm.o | $(BUILD_DIR)

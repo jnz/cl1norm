@@ -32,7 +32,8 @@ interface:
 | C++ (Eigen)       | add `src/cl1norm.c` and `src/cl1norm_eigen.cpp`                       | `cl1_double(A, b, x, &C, &d, &E, &f)`     |
 
 The constraints are optional everywhere. Ready-to-run code for all four is in
-[Examples](#examples).
+[Examples](#examples). After a simple reformulation cl1norm also solves
+Chebyshev (L∞, minimax) problems: [Chebyshev (L∞) fit](#chebyshev-l-fit).
 
 License: MIT, see [LICENSE](LICENSE).
 
@@ -377,12 +378,13 @@ ignores the outlier and finds the exact line y = 1 + 0.5·t, least squares would
 be pulled away to y = 1.5 + 0.571·t.
 
 The code is also in the [`examples/`](examples) folder: `make -C examples`
-builds and runs the C and the C++ example, `python examples/example.py` runs
+builds and runs the C and C++ examples, `python examples/example.py` runs
 the Python example. The CI checks that the code and the output shown here
 match these files.
 
 ### MATLAB
 
+<!-- examples/example.m -->
 ```matlab
 % fit y = x(1) + x(2)*t, the 5th measurement is an outlier
 t = (0:7)';
@@ -402,6 +404,7 @@ legend('measurements', 'L1 (cl1norm)', 'least squares');
 
 ### Python
 
+<!-- examples/example.py -->
 ```python
 import numpy as np
 import cl1norm
@@ -431,6 +434,7 @@ constrained:   [1.2 0.4] sum |res| = 7.8, optimal solution found
 
 Static workspace, no heap, a row-major C array is used directly:
 
+<!-- examples/example.c -->
 ```c
 #include <stdio.h>
 #include "cl1norm.h"
@@ -476,6 +480,7 @@ residual of the outlier: 6
 The same fit with an equality and an inequality constraint. The Eigen wrapper
 checks the dimensions and allocates the workspace:
 
+<!-- examples/example_eigen.cpp -->
 ```cpp
 #include <iostream>
 #include <Eigen/Core>
@@ -525,6 +530,196 @@ x = 1.2 0.4
 residuals b - A*x: -0.2 -0.1    0  0.1  6.2  0.3  0.4  0.5
 ```
 
+Chebyshev (L∞) fit
+------------------
+
+Instead of the sum of the absolute residuals, the Chebyshev or minimax fit
+minimizes the largest one:
+
+$$
+\min_{x} \max_{i} \left| b_i - \sum_{j=1}^{n} A_{ij} x_j \right|
+$$
+
+This is the norm for a guaranteed error bound, e.g. when a function is
+approximated by a polynomial, and it needs clean data: L∞ is the opposite of
+robust, a single outlier determines the whole fit.
+
+cl1norm solves it after the standard reformulation as a linear program: an
+additional unknown *t* bounds all residuals, -*t* ≤ b - A\*x ≤ *t*, and |*t*|
+is minimized. With the unknowns z = [x; *t*] (*n*+1 values) the inputs of
+cl1norm are:
+
+                    n      1
+               +--------+----+
+         1     |   0    |  1 |  * z  ~   0      minimize |t|
+               +--------+----+
+         k     |   A    | -1 |  * z  <=  b       A*x - t <=  b
+               +--------+----+
+         k     |  -A    | -1 |  * z  <= -b      -A*x - t <= -b
+               +--------+----+
+                 "A" (1 row, b = 0) and "E" (2k rows, f = [b; -b])
+
+Equality constraints C\*x = d of the original problem are passed on with a
+zero column for *t*, inequality constraints E\*x ≤ f as additional rows of
+"E", also with a zero column.
+
+* The minimum of the largest residual is unique, x need not be: if several x
+  reach it, cl1norm returns one of them.
+* The problem has 2*k* inequality rows, the workspace is
+  `CL1_WORK_LEN(1, l, 2*k + m, n + 1)`, about twice that of an L1 fit of the
+  same data. For small and medium problems this does not matter. For large
+  unconstrained problems Algorithm 495 of Barrodale and Phillips
+  ([References](#references)) is the specialized method with a smaller
+  tableau (not part of cl1norm).
+
+The examples approximate exp(z) on [0, 1] by a cubic polynomial at 51 points,
+the test problem of Algorithm 495. The Python example also compares with
+least squares and adds the constraint p(0) = 1, which Algorithm 495 could not
+handle.
+
+### Python
+
+<!-- examples/linf.py -->
+```python
+import numpy as np
+import cl1norm
+
+
+def solve_linf(A, b, C=None, d=None):
+    """Minimize max|b - A @ x| (optionally with C @ x = d) with cl1norm.
+
+    L1 problem in z = [x, t]: minimize |t| subject to -t <= b - A @ x <= t.
+    """
+    k, n = A.shape
+    obj = np.zeros((1, n + 1))
+    obj[0, n] = 1.0                                  # the only 'observation': |t|
+    E = np.block([[A, -np.ones((k, 1))],             #  A @ x - t <=  b
+                  [-A, -np.ones((k, 1))]])           # -A @ x - t <= -b
+    f = np.r_[b, -b]
+    if C is not None:
+        C = np.c_[np.atleast_2d(C), np.zeros(len(d))]  # t not in C @ x = d
+    z = cl1norm.solve(obj, [0.0], C, d, E, f)
+    return z[:n], z[n]
+
+
+# approximate exp(z) on [0, 1] by a cubic polynomial, 51 points
+z = np.linspace(0.0, 1.0, 51)
+A = np.vander(z, 4, increasing=True)                 # 1, z, z^2, z^3
+b = np.exp(z)
+
+x, err = solve_linf(A, b)
+print("Linf:  ", np.round(x, 6), f"max error {err:.4e}")
+
+x2 = np.linalg.lstsq(A, b, rcond=None)[0]
+print("L2:    ", np.round(x2, 6), f"max error {np.abs(b - A @ x2).max():.4e}")
+
+# with a constraint: exact at z = 0, i.e. p(0) = x[0] = 1
+x, err = solve_linf(A, b, C=[1, 0, 0, 0], d=[1.0])
+print("p(0)=1:", np.round(x, 6), f"max error {err:.4e}")
+```
+
+```
+$ python examples/linf.py
+Linf:   [0.999456 1.016609 0.421677 0.279996] max error 5.4415e-04
+L2:     [0.999165 1.017816 0.421606 0.27877 ] max error 9.2485e-04
+p(0)=1: [1.       1.012036 0.430982 0.274636] max error 6.2822e-04
+```
+
+### C
+
+<!-- examples/linf.c -->
+```c
+#include <math.h>
+#include <stdio.h>
+#include "cl1norm.h"
+
+#define K  51     /* points */
+#define N  4      /* unknowns: cubic polynomial */
+#define NZ (N + 1) /* unknowns of the L1 problem: x and t */
+
+int main(void)
+{
+    /* approximate exp(z) on [0, 1] by a cubic polynomial: A*x ~ b */
+    static double A[K][N], b[K];
+
+    /* L1 problem in [x; t]: minimize |t| subject to
+       A*x - t <= b  and  -A*x - t <= -b */
+    static const double obj[1][NZ] = { { 0, 0, 0, 0, 1 } };
+    static const double zero[1]    = { 0 };
+    static double E[2 * K][NZ], f[2 * K];
+
+    static double work[CL1_WORK_LEN(1, 0, 2 * K, NZ)];
+    static int    iwork[CL1_IWORK_LEN(1, 0, 2 * K, NZ)];
+    double xt[NZ];
+    int i, j;
+
+    for (i = 0; i < K; i++)
+    {
+        const double z = i / (double)(K - 1);
+        double p = 1.0;
+        for (j = 0; j < N; j++)
+        {
+            A[i][j] = p;
+            p *= z;
+        }
+        b[i] = exp(z);
+    }
+
+    for (i = 0; i < K; i++)
+    {
+        for (j = 0; j < N; j++)
+        {
+            E[i][j]     =  A[i][j];
+            E[K + i][j] = -A[i][j];
+        }
+        E[i][N]     = -1.0;
+        E[K + i][N] = -1.0;
+        f[i]        =  b[i];
+        f[K + i]    = -b[i];
+    }
+
+    if (cl1_solve_double(1, 0, 2 * K, NZ, &obj[0][0], zero,
+                         NULL, NULL, &E[0][0], f, CL1_ROW_MAJOR,
+                         0, 0, xt, NULL, NULL, NULL,
+                         work, CL1_WORK_LEN(1, 0, 2 * K, NZ),
+                         iwork, CL1_IWORK_LEN(1, 0, 2 * K, NZ)) != CL1_OPT_SOL_FOUND)
+    {
+        printf("cl1_solve_double failed\n");
+        return 1;
+    }
+    printf("p(z) = %.6f + %.6f z + %.6f z^2 + %.6f z^3\n",
+           xt[0], xt[1], xt[2], xt[3]);
+    printf("max |exp(z) - p(z)| = %.4e\n", xt[N]);
+    return 0;
+}
+```
+
+```
+$ cc -std=c99 -O2 -Isrc examples/linf.c src/cl1norm.c -lm -o linf && ./linf
+p(z) = 0.999456 + 1.016609 z + 0.421677 z^2 + 0.279996 z^3
+max |exp(z) - p(z)| = 5.4415e-04
+```
+
+### MATLAB
+
+<!-- examples/linf.m -->
+```matlab
+% approximate exp(z) on [0, 1] by a cubic polynomial, 51 points
+z = linspace(0, 1, 51)';
+A = [ones(size(z)) z z.^2 z.^3];   % k x n = 51 x 4
+b = exp(z);
+[k, n] = size(A);
+
+% L1 problem in [x; t]: minimize |t| subject to -t <= b - A*x <= t
+obj = [zeros(1, n) 1];             % the only 'observation': |t|
+E = [A -ones(k, 1); -A -ones(k, 1)];
+f = [b; -b];
+xt = cl1norm(obj, 0, [], [], E, f);
+
+x = xt(1:n)                        % [0.999456; 1.016609; 0.421677; 0.279996]
+maxerr = xt(n + 1)                 % 5.4415e-04
+```
+
 References
 ----------
 
@@ -550,6 +745,16 @@ and goes back to the unconstrained version in:
     An Improved Algorithm for Discrete l1 Linear Approximation.
     SIAM J. Numer. Anal. 10, 5 (October 1973), 839-848.
     https://doi.org/10.1137/0710069
+
+The specialized method for Chebyshev (L∞) problems without constraints (see
+[Chebyshev (L∞) fit](#chebyshev-l-fit)):
+
+    I. Barrodale and C. Phillips. 1975.
+    Algorithm 495:
+    Solution of an Overdetermined System of Linear Equations in the
+    Chebychev Norm [F4].
+    ACM Trans. Math. Softw. 1, 3 (September 1975), 264-270.
+    https://doi.org/10.1145/355644.355651
 
 Simplex versus interior point methods for L1 problems (see [Speed](#speed)):
 
