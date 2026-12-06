@@ -16,17 +16,17 @@ with linear equality and inequality constraints:
 * **Probably the fastest solver for small and medium problems.** Up to a few
   thousand observations (size of *b* vector) it is 5-25 times faster than the fastest general
   solvers (HiGHS, ECOS, Clarabel), also for Python solvers:
-  `scipy.optimize.linprog`, scikit-learn, statsmodels, CVXPY. See [benchmarks](#speed)).
+  `scipy.optimize.linprog`, scikit-learn, statsmodels, CVXPY. See [benchmarks](#speed).
   From about ten thousand observations and higher other solvers are becoming faster.
 * **Ideal for embedded targets, and likely the best L1 solver there.** C99, no
   `malloc()`, under 5 KB of flash (float) and less than 0.5 KB of stack. See
-  ([Embedded benchmark](#benchmark-embedded-arm-cortex-m4f)).
+  [embedded benchmark](#benchmark-embedded-arm-cortex-m4f).
 * Can also solve **Chebyshev (L∞ / Linfinity)** problems.
 
 cl1norm is based on the extremely well done and valuable work of Barrodale
 and Roberts: it is a C implementation of their simplex method for the
 constrained L1 problem, published as ACM Algorithm 552 as FORTRAN code
-([References](#references)).
+([see references](#references)).
 cl1norm is the solver I've used for my "Simplex Kalman-Filter" in my dissertation ([References](#references)).
 
 The core is C99, with a C++ (Eigen) wrapper, a Python package and a MATLAB
