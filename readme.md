@@ -10,16 +10,21 @@ with linear equality and inequality constraints:
 
     min. Σ |b - A*x|   subject to   C*x = d  and/or  E*x <= f
 
-Minimizing the sum of the absolute residuals makes the fit robust against
-outliers in b. A general LP solver needs this problem rewritten into standard
-form, cl1norm takes A and b (and C, d, E, f) directly. It solves small and
-medium problems faster than general LP solvers ([Speed](#speed)), in a fixed
-workspace without dynamic memory, which makes it ideal for embedded targets.
+* **Probably the fastest solver for small and medium problems.** Up to a few
+  thousand observations (size of *b* vector) it is 5-25 times faster than the fastest general
+  solver in the benchmark (HiGHS, ECOS, Clarabel), also for Python solvers:
+  `scipy.optimize.linprog`, scikit-learn, statsmodels, CVXPY. See [benchmarks](#speed)).
+  Only from about ten thousand observations and higher other solvers are becoming faster.
+* **Ideal for embedded targets, and likely the best L1 solver there.** Plain
+  C99, no `malloc()`, a fixed memory chunk known at compile time,
+  under 4 KB of flash (float) and less than 0.5 KB of stack. On a Cortex-M4F
+  it solves a 50×5 fit in under 1 ms, see ([Embedded benchmark](#benchmark-embedded-arm-cortex-m4f)).
 
 cl1norm is based on the extremely well done and valuable work of Barrodale
 and Roberts: it is a C implementation of their simplex method for the
-constrained L1 problem, published as ACM Algorithm 552
+constrained L1 problem, published as ACM Algorithm 552 as FORTRAN code
 ([References](#references)).
+cl1norm is the solver I've used for my "Simplex Kalman-Filter" in my dissertation ([References](#references)).
 
 The core is C99, with a C++ (Eigen) wrapper, a Python package and a MATLAB
 interface:
@@ -30,12 +35,6 @@ interface:
 | [MATLAB](#matlab) | mex file from the [releases](https://github.com/jnz/cl1norm/releases) | `x = cl1norm(A, b, C, d, E, f);`          |
 | C                 | add `src/cl1norm.c` to the build                                      | `cl1_solve_double(k, l, m, n, A, b, ...)` |
 | C++ (Eigen)       | add `src/cl1norm.c` and `src/cl1norm_eigen.cpp`                       | `cl1_double(A, b, x, &C, &d, &E, &f)`     |
-
-The constraints are optional everywhere. Ready-to-run code for all four is in
-[Examples](#examples). After a simple reformulation cl1norm also solves
-Chebyshev (L∞, minimax) problems: [Chebyshev (L∞) fit](#chebyshev-l-fit).
-
-License: MIT, see [LICENSE](LICENSE).
 
 Problem and matrix dimensions
 -----------------------------
@@ -68,12 +67,8 @@ $$
 | res   | (*k*+*l*+*m*) × 1 | residuals [b - A\*x; d - C\*x; f - E\*x]     | output, optional       |
 
 *k* observations, *n* unknowns, *l* equality and *m* inequality constraints.
-The same names are used for the arguments of the C function
-`cl1_solve_double(k, l, m, n, ...)` and in the benchmarks below.
-Only the residuals of **A** are minimized; the rows of **C** must hold
-exactly and the rows of **E** must not be exceeded.
 
-Block view of the sizes:
+Block view:
 
                   n               1          1
             +-----------+                  +---+
@@ -91,15 +86,14 @@ Speed
 
 ### Benchmark: PC
 
-cl1norm compared with other L1 solvers: *k* observations, *n* unknowns, every 7th observation
-a gross outlier, *l* equality and *m* inequality constraints. Single
-threaded on one P-core of an Intel Raptor Lake i5 CPU, median of repeated runs.
+cl1norm compared with other L1 solvers: *k* observations, *n* unknowns, every
+7th observation a gross outlier, *l* equality and *m* inequality constraints.
+Single threaded on one P-core of an Intel Raptor Lake i5 CPU on Linux, median
+of repeated runs.
 
 Example: `constr 50×5 l2 m10` is *k* = 50, *n* = 5, *l* = 2, *m* = 10.
 
-Run times in milliseconds (ms):
-
-| problem (k × n)       | cl1norm | HiGHS simplex | HiGHS IPM |  ECOS | Clarabel | statsmodels |
+| problem (k × n)       | cl1norm [ms] | HiGHS simplex [ms] | HiGHS IPM [ms] |  ECOS [ms] | Clarabel [ms] | statsmodels [ms] |
 |-----------------------|--------:|--------------:|----------:|------:|---------:|------------:|
 | fit 20×2              |  0.0026 |          0.15 |      0.30 | 0.044 |    0.081 |        0.62 |
 | fit 50×5              |  0.0074 |          0.39 |      0.73 |  0.18 |     0.27 |        1.20 |
@@ -115,19 +109,15 @@ Run times in milliseconds (ms):
 
 * HiGHS 1.16, ECOS 2.0, Clarabel 0.11, statsmodels 0.15.
 * For small and medium problems cl1norm is faster than the
-  fastest general LP solver (run time grows approx. with k² though).
-  This matches the classic result of Portnoy and Koenker (1997, see
+  other solvers (run time grows approx. with k² though).
+  This matches the results of Portnoy and Koenker (1997, see
   [References](#references)) that the Barrodale-Roberts simplex is hard to
-  beat up to a few thousand observations, and interior point methods win for
-  large problems.
+  beat up to a few thousand observations, and other methods win for
+  larger problems.
 
 ### Benchmark: Python
 
-What a Python user gets: the whole call from numpy arrays to the solution,
-including the formulation of the LP for the other packages. Same problems and
-CPU as above, run times in milliseconds (ms):
-
-| problem (k × n)        | cl1norm | linprog | sklearn | statsmodels | CVXPY |
+| problem (k × n)        | cl1norm [ms] | linprog [ms] | sklearn [ms] | statsmodels [ms] | CVXPY [ms] |
 |------------------------|--------:|--------:|--------:|------------:|------:|
 | fit 20×2               |   0.006 |     1.2 |     1.5 |        0.61 |   1.8 |
 | fit 200×10             |    0.15 |     4.6 |     5.5 |         3.3 |   4.4 |
@@ -147,27 +137,15 @@ Chebyshev (L∞) fit, `cl1norm.solve_linf`, same problems:
 | constr 2000×10 l3 m20  |     2.3 |      24 |    27 |
 | fit 10000×5            |      22 |      56 |    80 |
 
-* linprog: `scipy.optimize.linprog` (HiGHS) with the usual LP formulation;
-  sklearn: `QuantileRegressor(quantile=0.5, alpha=0)`, which calls linprog;
-  statsmodels: `QuantReg(q=0.5)`, an approximate IRLS method; CVXPY:
-  `norm1` / `norm(·, "inf")` with its default solver (Clarabel). sklearn
-  and statsmodels have no constraints, sklearn is left out where its dense
-  LP matrix gets too large.
-* scipy 1.18, scikit-learn 1.9, statsmodels 0.15, CVXPY 1.9, HiGHS 1.16;
-  cl1norm: the C extension of the PyPI wheel.
-* cl1norm is 20 to 100 times faster up to a few hundred observations and
-  still ahead at a few thousand; for 10000 observations the IRLS of
-  statsmodels wins (with an approximate result).
+* scipy 1.18, scikit-learn 1.9, statsmodels 0.15, CVXPY 1.9, HiGHS 1.16
 
 ### Benchmark: Embedded ARM Cortex-M4F
 
-The same benchmark on an STM32F429 (ARM Cortex-M4F with single precision FPU, 180
+The same benchmarks on an STM32F429 (ARM Cortex-M4F with single precision FPU, 180
 MHz, flash with ART accelerator), arm-none-eabi-gcc 14.3 `-O2`.  `double` is
 soft-float on this core, `float` runs on the FPU. ECOS is the only solver of
 the PC benchmark that runs on this MCU (but still requires dynamic memory allocation
 with `malloc()`).
-cl1norm solves all problems in a fixed workspace whose size is known at compile
-time, 27 KB for the largest one (200×10, double), 15 KB in float.
 
 Run times in milliseconds (ms):
 
@@ -181,28 +159,21 @@ Run times in milliseconds (ms):
 | constr 50×5 l2 m10   |         10 |               0.91 |                9.14 |              442 |
 | constr 100×10 l3 m20 |         34 |               7.72 |                83.3 |    out of memory |
 
-* RAM: cl1norm needs only the workspace of `CL1_WORK_LEN`/`CL1_IWORK_LEN`,
-  e.g. 1.5 KB (double) or 0.9 KB (float) for 20×2, and no heap.
-* Stack: less than 0.5 KB.
-* Flash (`.text`): 3.9 KB for `float` only (`CL1_NO_DOUBLE`) at `-O2`.  ECOS
-  takes 32 KB, plus `malloc()` and more of libgcc and libm.
-
 Source files
 ------------
 
-The solver is a `.c` core with optional wrappers on top. Pick what you need:
+The solver is just a `.c` core with optional wrappers:
 
-| file                    | what it is                                         | needed for     |
-|-------------------------|----------------------------------------------------|----------------|
-| `src/cl1norm.h`         | C interface                                        | everyone       |
-| `src/cl1norm.c`         | the solver, one compilation unit                   | everyone       |
+| file                    | what it is                                    | needed for     |
+|-------------------------|-----------------------------------------------|----------------|
+| `src/cl1norm.h`         | C interface                                   | everyone       |
+| `src/cl1norm.c`         | the solver                                    | everyone       |
 | `src/cl1norm_impl.inc`  | solver kernel, included by `cl1norm.c` (do not compile it separately) | everyone |
-| `src/cl1norm_eigen.h`   | C++ interface for Eigen                            | C++/Eigen      |
-| `src/cl1norm_eigen.cpp` | C++ wrapper                                        | C++/Eigen      |
-| `src/cl1norm_mex.c`     | MATLAB gateway                                     | MATLAB         |
-| `src/cl1norm_linf.m`    | Chebyshev (L∞) fit, calls the mex file             | MATLAB         |
-| `python/cl1norm/`       | Python package (C extension + numpy wrapper)       | Python         |
-
+| `src/cl1norm_eigen.h`   | C++ interface for Eigen                       | C++/Eigen      |
+| `src/cl1norm_eigen.cpp` | C++ Eigen wrapper                             | C++/Eigen      |
+| `src/cl1norm_mex.c`     | MATLAB gateway                                | MATLAB         |
+| `src/cl1norm_linf.m`    | Chebyshev (L∞) fit, calls the mex file        | MATLAB         |
+| `python/cl1norm/`       | Python package (C extension + numpy wrapper)  | Python         |
 
 MATLAB
 ------
@@ -213,10 +184,8 @@ MATLAB
 
 Pre-compiled binaries for Linux (`.mexa64`), Windows (`.mexw64`) and macOS on
 Apple silicon (`.mexmaca64`) are attached to the
-[releases](https://github.com/jnz/cl1norm/releases). They are built with
-MATLAB R2023b and work with R2023b and later. Put the file for your platform
-on the MATLAB path, and `cl1norm_linf.m` (also attached, or from `src/`) for
-the [Chebyshev (L∞) fit](#chebyshev-l-fit).
+[releases](https://github.com/jnz/cl1norm/releases). Built with
+MATLAB R2023b and work with R2023b and later.
 
 On macOS, a downloaded mex file is blocked by Gatekeeper until the quarantine
 flag is removed:
@@ -227,52 +196,21 @@ To re-build from source, type in the MATLAB console (in the repository root):
 
     mex -O -output cl1norm src/cl1norm_mex.c src/cl1norm.c
 
-The sources are C99. Older MATLAB releases on Linux pass `-ansi` to gcc; if the
-build complains, add `CFLAGS='$CFLAGS -std=c99'` to the `mex` command.
-
-On Linux the following script might help to compile the .mex file:
+On Linux the following script can be useful to compile the .mex file:
 
     ./mexcompile_linux.sh
-
-### Details on the cl1norm(...) MATLAB command
-
-    Usage: [x, res, info] = cl1norm(A, B, C, D, E, F, tol, maxiter);
-
-    Input: A, B, C (optional), D (optional), E (optional), F (optional),
-    tolerance (optional), maxiter (optional).
-    A*x = B, C*x = D, E*x <= F
-    C and D can be empty matrices [] and/or E and F can be empty matrices [].
-    tolerance: A small positive tolerance. Default: 2e-11.
-    maxiter: Maximum number of iterations for the algorithm.
-    Output: x, residuals (optional), simplexinfo (optional)
-    simplexinfo(1): 0 - optimal solution found. >=1 no solution found.
-    simplexinfo(2): Minimum sum of absolute values of the residuals.
-    simplexinfo(3): Number of simplex iterations.
-
-    Usage: [x, res, info] = cl1norm_linf(A, B, C, D, E, F, tol, maxiter);
-
-    The same arguments and outputs, but minimizes max(abs(B - A*x)) (the
-    Chebyshev fit); info(2) is this minimum. Needs src/cl1norm_linf.m.
 
 Python
 ------
 
     pip install cl1norm
 
-Pre-compiled wheels (CPython 3.11 and later, one stable-ABI wheel per
-platform) exist for Linux x86_64 and aarch64, Raspberry Pi OS 64-bit and
-32-bit, Windows (64- and 32-bit) and macOS (Intel and Apple silicon). numpy
-is the only dependency. Elsewhere (e.g. a Pi Zero/1) pip builds the package
+Pre-compiled wheels (CPython 3.11 and later) exist for Linux x86_64 and
+aarch64, Raspberry Pi OS, Windows (64- and 32-bit) and macOS (Intel and Apple
+silicon). numpy is the only dependency.
+Elsewhere pip builds the package
 from source, which needs a C compiler. From a checkout of this repository:
 `pip install .`
-
-On a Raspberry Pi (Raspberry Pi OS 64-bit, or 32-bit on a Pi 2 and newer)
-pip installs into a virtual environment. PyPI has no numpy for 32-bit ARM,
-so take numpy from apt there (works on 64-bit too):
-
-    sudo apt install python3-numpy
-    python3 -m venv --system-site-packages ~/venv
-    ~/venv/bin/pip install cl1norm
 
     import cl1norm
 
@@ -284,19 +222,12 @@ so take numpy from apt there (works on 64-bit too):
 
 * `C`/`d` and `E`/`f` are optional (`None`), and come in pairs. A single
   constraint can be a 1-D row and a scalar: `C=[1, 0], d=1.2`.
-* Keyword-only options: `tol` and `maxiter` (`None`: the defaults, as in C).
-* float32 inputs (all of them) are solved in single precision, everything
-  else in double precision.
 * If no optimal solution is found (infeasible constraints, rounding errors,
-  iteration limit), `cl1norm.SolverError` is raised; its `result` attribute
-  holds the attempt. This includes a result that fails the check against the
-  input data (see [C environment](#c-environment)). Inconsistent shapes or
+  iteration limit), `cl1norm.SolverError` is raised. Inconsistent shapes or
   NaN/Inf raise `ValueError`.
 * The GIL is released while solving, so threads can solve in parallel.
 * The call overhead of the Python layer is about 4 µs (mostly the numpy input
   checks).
-
-The tests of the package: `pip install .[test]` and `pytest python/tests`.
 
 C++ environment
 ---------------
@@ -304,8 +235,7 @@ C++ environment
 The function can be used in a C++ program with the Eigen math library
 (link: https://eigen.tuxfamily.org/). Include `cl1norm_eigen.h` and add
 `cl1norm.c` and `cl1norm_eigen.cpp` to the build. Only the `Eigen/Core`
-module is required, `cl1norm_eigen.h` does not pull in any decomposition
-module.
+module is required.
 
 For `double` and `float` the following functions can be used:
 
@@ -324,16 +254,9 @@ For `double` and `float` the following functions can be used:
 
 * The optional inputs `C`, `D`, `E`, `F` are passed as pointers and can be
   `NULL` (C/D and E/F only count in pairs).
-* `tolerance <= 0` selects the default (`CL1_DEFAULT_TOLERANCE` = 2e-11 for
-  double, `CL1_DEFAULT_TOLERANCE_FLOAT` = 1e-5 for float), `maxiter <= 0`
-  selects 10\*(k+l+m).
-* `X` is resized to *n*. `residuals`, if given, receives
-  [b - A\*x; d - C\*x; f - E\*x] (*k*+*l*+*m* values).
 * Returns `CL1_OPT_SOL_FOUND` (0) on success and `CL1_MATRIX_DIM_INVALID` if
-  the dimensions do not match; all return codes are listed in `cl1norm.h`.
-* The wrapper allocates the workspace on the heap (`std::vector`). For a
-  heap-free build use the C interface.
-* Eigen 5 requires at least C++14 (`-std=c++14`).
+  the dimensions do not match.
+* The C++ wrapper allocates the workspace on the heap.
 
 
 C environment
@@ -356,7 +279,7 @@ include `cl1norm.h`:
 
     cl1_result_t cl1_solve_float(...); /* same, with float */
 
-The inputs are not modified. The caller provides the workspace, and its size
+The caller provides the workspace, and its size
 macros are compile time constants, so everything can be allocated statically.
 A row-major C array works directly:
 
@@ -372,17 +295,6 @@ A row-major C array works directly:
                                       work, CL1_WORK_LEN(K, 0, 0, N),
                                       iwork, CL1_IWORK_LEN(K, 0, 0, N));
 
-All parameters and return codes: see `cl1norm.h`.
-
-Before an optimal result is returned, it is checked against the input data:
-the residuals are recomputed from **A**, **b**, **C**, **d**, **E**, **f**
-and must agree with the reported residuals and error, and the constraints must
-hold, within a loose relative tolerance. Rounding errors that build up in the
-tableau (mostly in float) can otherwise end in a wrong **x** that is still
-reported as optimal; such a result is returned as `CL1_ROUNDING_ERRORS`
-instead. The check costs about one simplex iteration. The MATLAB, Python and
-C++ interfaces get it as well, the low level interface does not.
-
 Compile time options for `cl1norm.c`:
 
 * `CL1_NO_FLOAT` / `CL1_NO_DOUBLE`: leave out the variant not needed
@@ -396,30 +308,6 @@ Compile time options for `cl1norm.c`:
 * `CL1_NO_RESULT_CHECK`: leaves out the result check of `cl1_solve_*()`.
   `CL1_RESULT_CHECK_TOLERANCE` (1e-5) and `CL1_RESULT_CHECK_TOLERANCE_FLOAT`
   (1e-2) set its relative tolerance.
-
-### Low level interface
-
-`cl1_c_double()` / `cl1_c_float()` take the packed tableau and the parameters
-in the conventions of Algorithm 552. They return what the solver ends with,
-without the result check of `cl1_solve_*()`.
-
-    void cl1_c_double(int k, int l, int m, int n,
-                      int klmd, int klm2d, int nklmd, int n2d, double *q,
-                      int *kode, double toler, int *iter, double *x,
-                      double *res, double *error, double *cu, int *iu, int *s);
-
-    void cl1_c_float(...); /* same, with float */
-
-The caller provides every array, the workspace included. The parameters are
-documented in `cl1norm.h`.
-
-The **A**, **b**, **C**, **d**, **E** and **f** matrices are collected in a
-single column-major **q** matrix with
-`klm2d` rows and `n2d` columns:
-
-        A b
-    q = C d
-        E f
 
 Tests
 -----
@@ -436,12 +324,7 @@ Examples
 All examples fit a straight line y = x<sub>1</sub> + x<sub>2</sub>·t to
 eight measurements, one of which (the 5th) is a gross outlier. The L1 fit
 ignores the outlier and finds the exact line y = 1 + 0.5·t, least squares would
-be pulled away to y = 1.5 + 0.571·t.
-
-The code is also in the [`examples/`](examples) folder: `make -C examples`
-builds and runs the C and C++ examples, `python examples/example.py` runs
-the Python example. The CI checks that the code and the output shown here
-match these files.
+be sabotaged by the outlier.
 
 ### MATLAB
 
@@ -591,8 +474,8 @@ x = 1.2 0.4
 residuals b - A*x: -0.2 -0.1    0  0.1  6.2  0.3  0.4  0.5
 ```
 
-Chebyshev (L∞) fit
-------------------
+Chebyshev (L∞) convenience helper functions
+-------------------------------------------
 
 The minimax fit minimizes the largest residual instead of the sum:
 
@@ -600,11 +483,12 @@ $$
 \min_{x} \max_{i} \left| b_i - \sum_{j=1}^{n} A_{ij} x_j \right|
 $$
 
-`cl1norm.solve_linf` (Python) and `cl1norm_linf.m` (MATLAB) solve it, with
-the arguments and outputs of `cl1norm.solve` and `cl1norm`, constraints
-included; the error they report is the maximum instead of the sum. In C, the
-problem is set up by hand, as an L1 problem in z = [x; *t*]: minimize |*t*|
-subject to -*t* ≤ b - A\*x ≤ *t*:
+This can be solved as L1 problem with cl1norm. `cl1norm.solve_linf` (Python)
+and `cl1norm_linf.m` (MATLAB) are convenience wrappers around cl1norm. The
+error they report is the maximum instead of the sum.
+
+In C there are no helper functions, the problem must be set up by hand, as an
+L1 problem in z = [x; *t*]: minimize |*t*| subject to -*t* ≤ b - A\*x ≤ *t*:
 
                     n      1
                +--------+----+
@@ -783,6 +667,14 @@ The specialized method for Chebyshev (L∞) problems without constraints (see
     ACM Trans. Math. Softw. 1, 3 (September 1975), 264-270.
     https://doi.org/10.1145/355644.355651
 
+The Simplex Kalman filter, built on cl1norm (in German):
+
+    J. Zwiener. 2019.
+    Robuste Zustandsschätzung zur Navigation und Regelung autonomer und
+    bemannter Multikopter mit verteilten Sensoren.
+    Dissertation, Technische Universität Darmstadt.
+    https://doi.org/10.25534/tuprints-00011668
+
 Simplex versus interior point methods for L1 problems (see [Speed](#speed)):
 
     S. Portnoy and R. Koenker. 1997.
@@ -790,3 +682,4 @@ Simplex versus interior point methods for L1 problems (see [Speed](#speed)):
     Squared-Error versus Absolute-Error Estimators.
     Statistical Science 12, 4 (1997), 279-300.
     https://doi.org/10.1214/ss/1030037960
+
