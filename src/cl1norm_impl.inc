@@ -124,7 +124,6 @@ static void cl1_extract_solution(const real *q, int qrows, int qcols,
                                  int label_col, int last_a_var,
                                  real *x, real *res, real *error)
 {
-    const int first_a_var = num_x + 1;
     acc_real sum = 0;
     int i, j;
 
@@ -159,7 +158,8 @@ static void cl1_extract_solution(const real *q, int qrows, int qcols,
         else
         {
             res[label - num_x - 1] = sign * TAB(i, rhs_col);
-            if (label >= first_a_var && label <= last_a_var)
+            /* label > num_x here: the u/v of a row of A up to last_a_var */
+            if (label <= last_a_var)
             {
                 sum += (acc_real)TAB(i, rhs_col);
             }
@@ -1106,9 +1106,11 @@ cl1_result_t cl1_solve(int k, int l, int m, int n,
        size_t), or the workspace check below would pass a too small buffer.
        Each of its terms is at most klm2d*n2d (a + b <= a*b for a, b >= 2),
        so it stays below 5*klm2d*n2d; the margin here is 8. */
-    if ((size_t)klm2d > SIZE_MAX / 8 / (size_t)n2d)
+    /* unreachable with a 64 bit size_t (the int check above bounds the
+       product), so excluded from the coverage report */
+    if ((size_t)klm2d > SIZE_MAX / 8 / (size_t)n2d) /* GCOVR_EXCL_BR_LINE */
     {
-        return CL1_MATRIX_DIM_INVALID;
+        return CL1_MATRIX_DIM_INVALID;               /* GCOVR_EXCL_LINE */
     }
     if (work == NULL || iwork == NULL ||
         work_len  < CL1_WORK_LEN(k, l, m, n) ||

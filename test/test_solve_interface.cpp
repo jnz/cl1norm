@@ -402,6 +402,32 @@ TEST_TYPED(solve_result_check_rejects_nan)
     REQUIRE_TRUE(result != CL1_OPT_SOL_FOUND);
 }
 
+/* An equality constraint whose coefficients are all below the pivot
+   tolerance: the solver can not pivot on that row, drops the constraint
+   silently and reports the unconstrained fit as optimal. The result check
+   sees C x != d and reports rounding errors instead. */
+TEST_TYPED(solve_result_check_catches_a_dropped_equality)
+{
+    SolveProblem<T> p(8, 1, 0, 2);
+    const T s = (T)1e-12;
+    int i;
+
+    for (i = 0; i < 8; ++i)
+    {
+        p.A[(size_t)i]     = 1;          /* column-major 8 x 2 */
+        p.A[(size_t)(8 + i)] = (T)i;
+        p.b[(size_t)i]     = (T)(1.0 + 0.5 * i + (i == 4 ? 6.0 : 0.0));
+    }
+    p.C[0] = s;                          /* s*x1 + 2s*x2 = 7s */
+    p.C[1] = 2 * s;
+    p.d[0] = 7 * s;
+
+    REQUIRE_EQ_INT(p.solve(), CL1_ROUNDING_ERRORS);
+    /* x is still written: the line fit that ignores the constraint */
+    CHECK_NEAR(p.x[0], 1.0, 1e-4);
+    CHECK_NEAR(p.x[1], 0.5, 1e-4);
+}
+
 /* A feasible problem: C x = d and E x <= f hold at a random x_true, with a
    little slack in E, so that some inequalities end up active. */
 template <typename T>
