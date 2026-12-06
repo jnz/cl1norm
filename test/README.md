@@ -81,6 +81,11 @@ What is tested
 * `cl1_solve_*()`: bit identical to `cl1_c_*()` on the hand packed tableau
   (randomized corpus), row-major bit identical to column-major, const inputs,
   optional outputs, defaults, workspace bounds and every argument check
+* the result check of `cl1_solve_*()`, on a badly scaled randomized corpus:
+  it never changes an output and turns only `CL1_OPT_SOL_FOUND` into
+  `CL1_ROUNDING_ERRORS`; an accepted result satisfies the data within the
+  check tolerance, a flagged one clearly does not (recomputed independently
+  in double), broken float results are caught, and NaN is not accepted
 
 The differential test
 ---------------------

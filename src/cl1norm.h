@@ -195,6 +195,19 @@ typedef enum cl1_layout_enum
  * all four cases), or CL1_MATRIX_DIM_INVALID, CL1_WORKSPACE_TOO_SMALL or
  * CL1_INVALID_ARGUMENT before solving (then no output is written).
  *
+ * Result check: an optimal result is checked against the original data,
+ * because rounding errors that build up in the tableau (mostly in float) can
+ * otherwise end in a wrong x that is still reported as optimal. The
+ * residuals are recomputed from A, b, C, d, E, f and must agree with res and
+ * error, and the constraints must hold, each within a relative tolerance of
+ * CL1_RESULT_CHECK_TOLERANCE (double, 1e-5) or
+ * CL1_RESULT_CHECK_TOLERANCE_FLOAT (float, 1e-2) of the row's magnitude.
+ * If not, CL1_ROUNDING_ERRORS is returned instead of CL1_OPT_SOL_FOUND; x,
+ * res and error are written as they are. The check costs about one simplex
+ * iteration. Both tolerances can be set at compile time, and
+ * -DCL1_NO_RESULT_CHECK removes the check. The low level cl1_c_*() does not
+ * check its result.
+ *
  * For the KODE=1 sign restrictions use the low level cl1_c_*() below.
  */
 
@@ -244,6 +257,15 @@ cl1_result_t cl1_solve_float(int k, int l, int m, int n,
    the MATLAB help text in cl1norm_mex.c as well. */
 #define CL1_DEFAULT_TOLERANCE       (2e-11)
 #define CL1_DEFAULT_TOLERANCE_FLOAT (1e-5)
+
+/* Relative tolerance of the result check in cl1_solve_*() (see there).
+   Defining them when compiling cl1norm.c overrides the defaults. */
+#ifndef CL1_RESULT_CHECK_TOLERANCE
+#define CL1_RESULT_CHECK_TOLERANCE       (1e-5)
+#endif
+#ifndef CL1_RESULT_CHECK_TOLERANCE_FLOAT
+#define CL1_RESULT_CHECK_TOLERANCE_FLOAT (1e-2)
+#endif
 
 #ifndef CL1_NO_DOUBLE
 void cl1_c_double(int k, int l, int m, int n,

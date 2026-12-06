@@ -115,6 +115,14 @@ static int DBGCHECK(int row, int col, int rows_total, int cols_total, int line)
  * the problems, the rest equally often better or worse), while on an FPU
  * without double support (Cortex-M4F) the soft-float sums made the float
  * solver 10-36% slower and pulled in some 1.4 KB of libgcc.
+ *
+ * CL1_CHECK_TOL is the relative tolerance of the result check in
+ * cl1_solve_*() (cl1_result_ok() in cl1norm_impl.inc, defaults in
+ * cl1norm.h). It was chosen on randomized corpora: the largest deviation
+ * seen in correct results was about 3e-6 in double (on badly scaled
+ * problems, 1e-13 otherwise) and 1.2e-3 in float, while broken float
+ * results deviated by 6e-2 and more.
+ * Build with -DCL1_NO_RESULT_CHECK to leave the check out.
  ******************************************************************************/
 
 #ifndef CL1_NO_DOUBLE
@@ -122,7 +130,9 @@ static int DBGCHECK(int row, int col, int rows_total, int cols_total, int line)
 #define acc_real double
 #define CL1_FN(name) name##_double
 #define CL1_DEFAULT_TOL CL1_DEFAULT_TOLERANCE
+#define CL1_CHECK_TOL CL1_RESULT_CHECK_TOLERANCE
 #include "cl1norm_impl.inc"
+#undef CL1_CHECK_TOL
 #undef CL1_DEFAULT_TOL
 #undef CL1_FN
 #undef acc_real
@@ -138,7 +148,9 @@ static int DBGCHECK(int row, int col, int rows_total, int cols_total, int line)
 #endif
 #define CL1_FN(name) name##_float
 #define CL1_DEFAULT_TOL CL1_DEFAULT_TOLERANCE_FLOAT
+#define CL1_CHECK_TOL CL1_RESULT_CHECK_TOLERANCE_FLOAT
 #include "cl1norm_impl.inc"
+#undef CL1_CHECK_TOL
 #undef CL1_DEFAULT_TOL
 #undef CL1_FN
 #undef acc_real

@@ -13,6 +13,8 @@
  *   CL1_FN(name)  maps a base name to its typed name, e.g. name##_double
  *   MAT()         the 1-based, bounds checked matrix access macro
  *   CL1_DEFAULT_TOL  the default TOLER of this type for cl1_solve_*()
+ *   CL1_CHECK_TOL    the relative tolerance of the result check in
+ *                    cl1_solve_*() (see cl1_result_ok() below)
  *
  * Everything this file defines is #undef'd again at its end, so the second
  * inclusion starts from a clean slate.
@@ -28,6 +30,8 @@
 #define cl1_extract_solution CL1_FN(cl1_extract_solution)
 #define cl1_solve            CL1_FN(cl1_solve)
 #define cl1_copy_rows        CL1_FN(cl1_copy_rows)
+#define cl1_check_rows       CL1_FN(cl1_check_rows)
+#define cl1_result_ok        CL1_FN(cl1_result_ok)
 
 /* ---------------------------------------------------------------------------
  * The linear program
@@ -872,10 +876,14 @@ void cl1(int k, int l, int m, int n,
 /* ==========================================================================
  * Convenience interface (documented in cl1norm.h)
  *
- * Nothing numerical happens here: the separate matrices are packed into the
- * Q tableau of Algorithm 552 inside the workspace, cl1() runs on it, and the
- * results are copied out. The tableau is zeroed completely first, so a call
- * gives bit for bit the result of cl1() on the same zero padded Q.
+ * The separate matrices are packed into the Q tableau of Algorithm 552
+ * inside the workspace, cl1() runs on it, and the results are copied out.
+ * The tableau is zeroed completely first, so x, res, error and the iteration
+ * count are bit for bit those of cl1() on the same zero padded Q.
+ *
+ * The one thing added is a check of an optimal result against the original
+ * data (cl1_result_ok()), which can turn CL1_OPT_SOL_FOUND into
+ * CL1_ROUNDING_ERRORS. The low level cl1_c_*() has no such check.
  * ========================================================================== */
 
 /**
@@ -912,6 +920,129 @@ static void cl1_copy_rows(real *q, size_t qrows, int row0, int n,
         q[(size_t)(row0 + i) + (size_t)n * qrows] = v[i];
     }
 }
+
+#ifndef CL1_NO_RESULT_CHECK
+/* |v|; fabs() would go through double, which costs soft-float calls on an
+   FPU without double support */
+#define CL1_ABS(v) ((v) < 0 ? -(v) : (v))
+
+/**
+ * Checks rows 0..rows-1 of M x against v and against the residuals r that
+ * the solver reported for them. kind: 0 objective rows (A, b), 1 equality
+ * constraints (C, d), 2 inequality constraints (E, f). The residual of each
+ * row is recomputed from the original data and must
+ *   - agree with r[i],
+ *   - be zero (kind 1) or not negative (kind 2),
+ * each within rtol * (|v_i| + max|x| * sum_j |M_ij|). The scale uses max|x|
+ * rather than |x_j|, so that a zero computed as 1e-20 (and a row whose b_i
+ * is zero) does not make the check fail.
+ *
+ * The comparisons are written so that a NaN (in x, or from overflow in the
+ * products) fails them. For the objective
+ * rows the sums of |residual| and of the row scales are accumulated, for the
+ * check of the reported error. Returns 1 if all rows pass.
+ */
+static int cl1_check_rows(const real *M, const real *v, int rows, int n,
+                          cl1_layout_t layout, const real *x, acc_real xmax,
+                          const real *r, int kind, acc_real rtol,
+                          acc_real *abs_sum, acc_real *scale_sum)
+{
+    int i, j;
+
+    for (i = 0; i < rows; ++i)
+    {
+        acc_real rec = (acc_real)v[i];
+        acc_real row_abs = 0;
+        acc_real lim;
+
+        for (j = 0; j < n; ++j)
+        {
+            const real mij = (layout == CL1_ROW_MAJOR)
+                ? M[(size_t)i * (size_t)n + (size_t)j]
+                : M[(size_t)i + (size_t)j * (size_t)rows];
+
+            rec     -= (acc_real)mij * (acc_real)x[j];
+            row_abs += CL1_ABS((acc_real)mij);
+        }
+        lim = rtol * (CL1_ABS((acc_real)v[i]) + xmax * row_abs);
+
+        if (!(CL1_ABS(rec - (acc_real)r[i]) <= lim))
+        {
+            return 0; /* the solver's residual does not match x */
+        }
+        if (kind == 1 && !(CL1_ABS(rec) <= lim))
+        {
+            return 0; /* C x = d violated */
+        }
+        if (kind == 2 && !(rec >= -lim))
+        {
+            return 0; /* E x <= f violated */
+        }
+        if (kind == 0)
+        {
+            *abs_sum   += CL1_ABS(rec);
+            *scale_sum += lim;
+        }
+    }
+    return 1;
+}
+
+/**
+ * Plausibility check of an optimal result. When rounding errors have built
+ * up in the tableau, cl1() can end with KODE=0 and a solution that is far
+ * from optimal or even infeasible, while the residuals and the error it
+ * reports are still those of the (damaged) tableau. Recomputing them from
+ * the original data reveals that: they no longer agree with x.
+ *
+ * The cost is one product of [A; C; E] with x, about one simplex iteration.
+ * The tolerance (CL1_CHECK_TOL, see cl1norm.c) is loose on purpose: the
+ * check is there to catch a broken result, not to judge the accuracy of a
+ * good one. It does not prove optimality.
+ */
+static int cl1_result_ok(int k, int l, int m, int n,
+                         const real *A, const real *b,
+                         const real *C, const real *d,
+                         const real *E, const real *f,
+                         cl1_layout_t layout,
+                         const real *x, const real *r, real error)
+{
+    const acc_real rtol = (acc_real)CL1_CHECK_TOL;
+    acc_real xmax = 0;
+    acc_real abs_sum = 0;
+    acc_real scale_sum = 0;
+    int j;
+
+    for (j = 0; j < n; ++j)
+    {
+        const acc_real a = CL1_ABS((acc_real)x[j]);
+
+        if (a > xmax)
+        {
+            xmax = a;
+        }
+    }
+
+    if (!cl1_check_rows(A, b, k, n, layout, x, xmax, r, 0, rtol,
+                        &abs_sum, &scale_sum))
+    {
+        return 0;
+    }
+    if (l > 0 && !cl1_check_rows(C, d, l, n, layout, x, xmax, r + k, 1, rtol,
+                                 NULL, NULL))
+    {
+        return 0;
+    }
+    if (m > 0 && !cl1_check_rows(E, f, m, n, layout, x, xmax, r + k + l, 2,
+                                 rtol, NULL, NULL))
+    {
+        return 0;
+    }
+    /* the reported error is the sum of |b - A x| */
+    return CL1_ABS((acc_real)error - abs_sum) <= scale_sum;
+}
+
+#undef CL1_ABS
+#endif /* CL1_NO_RESULT_CHECK */
 
 cl1_result_t cl1_solve(int k, int l, int m, int n,
                        const real *A, const real *b,
@@ -1006,6 +1137,14 @@ cl1_result_t cl1_solve(int k, int l, int m, int n,
     cl1(k, l, m, n, klmd, klm2d, nklmd, n2d,
         q, &kode, tolerance, &iter, x2, r, &err, cu, iu, s);
 
+#ifndef CL1_NO_RESULT_CHECK
+    if (kode == CL1_OPT_SOL_FOUND &&
+        !cl1_result_ok(k, l, m, n, A, b, C, d, E, f, layout, x2, r, err))
+    {
+        kode = CL1_ROUNDING_ERRORS;
+    }
+#endif
+
     for (i = 0; i < (size_t)n; ++i)
     {
         x[i] = x2[i];
@@ -1038,3 +1177,5 @@ cl1_result_t cl1_solve(int k, int l, int m, int n,
 #undef cl1_extract_solution
 #undef cl1_solve
 #undef cl1_copy_rows
+#undef cl1_check_rows
+#undef cl1_result_ok

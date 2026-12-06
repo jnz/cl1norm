@@ -16,7 +16,9 @@
 #include "cl1_typed.h"
 
 #include <limits.h>
+#include <math.h>
 #include <string.h>
+#include <limits>
 #include <vector>
 
 /* ------------------------------------------------------------------------ */
@@ -124,6 +126,50 @@ static bool bit_equal(T a, T b)
 /* differential: cl1_solve_*() == cl1_c_*() on the hand packed tableau       */
 /* ------------------------------------------------------------------------ */
 
+/* The same problem through the low level interface, on a hand packed Q. */
+template <typename T>
+struct LowLevelResult
+{
+    int kode, iter;
+    std::vector<T> x, res;
+    T error;
+};
+
+template <typename T>
+static LowLevelResult<T> solve_low_level(const SolveProblem<T>& p, T tol,
+                                         int max_iter)
+{
+    const int k = p.k, l = p.l, m = p.m, n = p.n;
+    const int klmd = k + l + m, klm2d = klmd + 2;
+    const int nklmd = n + klmd + 2, n2d = n + 2;
+    std::vector<T>   q((size_t)(klm2d * n2d), (T)0);
+    std::vector<T>   cu((size_t)(2 * nklmd), (T)0);
+    std::vector<int> iu((size_t)(2 * nklmd), 0), s((size_t)klmd, 0);
+    LowLevelResult<T> r;
+    int i, j;
+
+    for (j = 0; j < n; ++j)
+    {
+        for (i = 0; i < k; ++i) q[(size_t)(i + j*klm2d)]         = p.A[(size_t)(i + j*k)];
+        for (i = 0; i < l; ++i) q[(size_t)(k + i + j*klm2d)]     = p.C[(size_t)(i + j*l)];
+        for (i = 0; i < m; ++i) q[(size_t)(k + l + i + j*klm2d)] = p.E[(size_t)(i + j*m)];
+    }
+    for (i = 0; i < k; ++i) q[(size_t)(i + n*klm2d)]         = p.b[(size_t)i];
+    for (i = 0; i < l; ++i) q[(size_t)(k + i + n*klm2d)]     = p.d[(size_t)i];
+    for (i = 0; i < m; ++i) q[(size_t)(k + l + i + n*klm2d)] = p.f[(size_t)i];
+
+    r.kode  = 0;
+    r.iter  = (max_iter > 0) ? max_iter : 10 * klmd;
+    r.error = 0;
+    r.x.assign((size_t)n2d, (T)0);
+    r.res.assign((size_t)klmd, (T)0);
+    Cl1Solver<T>::cl1_c(k, l, m, n, klmd, klm2d, nklmd, n2d, &q[0], &r.kode,
+                        tol, &r.iter, &r.x[0], &r.res[0], &r.error,
+                        &cu[0], &iu[0], &s[0]);
+    r.x.resize((size_t)n);
+    return r;
+}
+
 TEST_TYPED(solve_matches_low_level_interface_bit_exact)
 {
     TestRandom rng(4711u);
@@ -144,43 +190,216 @@ TEST_TYPED(solve_matches_low_level_interface_bit_exact)
         p.randomize(rng, integers);
         const cl1_result_t result = p.solve(CL1_COL_MAJOR, tol, max_iter);
 
-        /* the same problem through the low level interface */
-        const int klmd = k + l + m, klm2d = klmd + 2;
-        const int nklmd = n + klmd + 2, n2d = n + 2;
-        std::vector<T>   q((size_t)(klm2d * n2d), (T)0);
-        std::vector<T>   x((size_t)n2d, (T)0), res((size_t)klmd, (T)0);
-        std::vector<T>   cu((size_t)(2 * nklmd), (T)0);
-        std::vector<int> iu((size_t)(2 * nklmd), 0), s((size_t)klmd, 0);
-        int i, j, kode = 0;
-        int iter = (max_iter > 0) ? max_iter : 10 * klmd;
-        T error = 0;
+        const LowLevelResult<T> low = solve_low_level(p, tol, max_iter);
 
-        for (j = 0; j < n; ++j)
-        {
-            for (i = 0; i < k; ++i) q[(size_t)(i + j*klm2d)]         = p.A[(size_t)(i + j*k)];
-            for (i = 0; i < l; ++i) q[(size_t)(k + i + j*klm2d)]     = p.C[(size_t)(i + j*l)];
-            for (i = 0; i < m; ++i) q[(size_t)(k + l + i + j*klm2d)] = p.E[(size_t)(i + j*m)];
-        }
-        for (i = 0; i < k; ++i) q[(size_t)(i + n*klm2d)]         = p.b[(size_t)i];
-        for (i = 0; i < l; ++i) q[(size_t)(k + i + n*klm2d)]     = p.d[(size_t)i];
-        for (i = 0; i < m; ++i) q[(size_t)(k + l + i + n*klm2d)] = p.f[(size_t)i];
-
-        Cl1Solver<T>::cl1_c(k, l, m, n, klmd, klm2d, nklmd, n2d, &q[0], &kode,
-                            tol, &iter, &x[0], &res[0], &error,
-                            &cu[0], &iu[0], &s[0]);
-        x.resize((size_t)n);
-
-        if ((int)result != kode || p.iterations != iter ||
-            !bit_equal(p.x, x) || !bit_equal(p.res, res) ||
-            !bit_equal(p.error, error))
+        if ((int)result != low.kode || p.iterations != low.iter ||
+            !bit_equal(p.x, low.x) || !bit_equal(p.res, low.res) ||
+            !bit_equal(p.error, low.error))
         {
             test_fail(__FILE__, __LINE__,
                       "trial %i (k=%i l=%i m=%i n=%i): cl1_solve differs "
                       "from cl1_c (kode %i vs %i, iter %i vs %i)",
-                      trial, k, l, m, n, (int)result, kode, p.iterations, iter);
+                      trial, k, l, m, n, (int)result, low.kode,
+                      p.iterations, low.iter);
             return;
         }
     }
+}
+
+/* ------------------------------------------------------------------------ */
+/* result check                                                              */
+/* ------------------------------------------------------------------------ */
+
+/* values that make the float solver struggle: zeros, small integers (ties),
+   values near the tolerance and large values in the same problem */
+template <typename T>
+static void fill_badly_scaled(TestRandom& rng, std::vector<T>& v)
+{
+    size_t i;
+    for (i = 0; i < v.size(); ++i)
+    {
+        switch (rng.next_int(0, 9))
+        {
+        case 0:  v[i] = 0; break;
+        case 1:
+        case 2:  v[i] = (T)rng.next_int(-3, 3); break;
+        case 3:  v[i] = (T)(rng.next_double(-1.0, 1.0) * 1e-6); break;
+        case 4:  v[i] = (T)(rng.next_double(-1.0, 1.0) * 1e4); break;
+        default: v[i] = (T)rng.next_double(-5.0, 5.0); break;
+        }
+    }
+}
+
+/* largest deviation of rows 0..rows-1 (column-major M) from the reported
+   residuals r and from the constraints (kind 1: = , kind 2: <=), relative to
+   |v_i| + max|x| * sum_j |M_ij|; the scales and |residuals| of the objective
+   rows are summed up. An independent implementation in double of what the
+   result check in cl1_solve_*() tests. */
+template <typename T>
+static double row_deviation(const std::vector<T>& M, const std::vector<T>& v,
+                            int rows, int n, const std::vector<T>& x,
+                            double xmax, const T* r, int kind,
+                            double* abs_sum, double* scale_sum)
+{
+    double worst = 0;
+    int i, j;
+
+    for (i = 0; i < rows; ++i)
+    {
+        double rec = (double)v[(size_t)i];
+        double row_abs = 0;
+        for (j = 0; j < n; ++j)
+        {
+            const double mij = (double)M[(size_t)(i + j * rows)];
+            rec     -= mij * (double)x[(size_t)j];
+            row_abs += fabs(mij);
+        }
+        const double scale = fabs((double)v[(size_t)i]) + xmax * row_abs;
+        double dev = fabs(rec - (double)r[i]);
+        if (kind == 1 && fabs(rec) > dev) dev = fabs(rec);
+        if (kind == 2 && -rec > dev)      dev = -rec;
+        if (abs_sum != NULL)
+        {
+            *abs_sum   += fabs(rec);
+            *scale_sum += scale;
+        }
+        if (dev > 0)
+        {
+            const double rel = (scale > 0) ? dev / scale : 1e300;
+            if (rel > worst) worst = rel;
+        }
+    }
+    return worst;
+}
+
+template <typename T>
+static double result_deviation(const SolveProblem<T>& p)
+{
+    double xmax = 0, abs_sum = 0, scale_sum = 0, worst, dev;
+    size_t j;
+
+    for (j = 0; j < p.x.size(); ++j)
+    {
+        if (fabs((double)p.x[j]) > xmax) xmax = fabs((double)p.x[j]);
+    }
+    worst = row_deviation(p.A, p.b, p.k, p.n, p.x, xmax, &p.res[0], 0,
+                          &abs_sum, &scale_sum);
+    dev = row_deviation(p.C, p.d, p.l, p.n, p.x, xmax, &p.res[0] + p.k, 1,
+                        NULL, NULL);
+    if (dev > worst) worst = dev;
+    dev = row_deviation(p.E, p.f, p.m, p.n, p.x, xmax, &p.res[0] + p.k + p.l,
+                        2, NULL, NULL);
+    if (dev > worst) worst = dev;
+    dev = fabs((double)p.error - abs_sum);
+    if (dev > 0)
+    {
+        dev = (scale_sum > 0) ? dev / scale_sum : 1e300;
+        if (dev > worst) worst = dev;
+    }
+    return worst;
+}
+
+/* The result check changes nothing but the return code, and only from
+   CL1_OPT_SOL_FOUND to CL1_ROUNDING_ERRORS: a result that passes satisfies
+   the data within the check tolerance, a flagged one clearly does not. On
+   badly scaled problems the float solver does produce broken "optimal"
+   results, and the check has to catch some of them. */
+TEST_TYPED(solve_result_check_flags_only_broken_results)
+{
+    const double rtol = (sizeof(T) == sizeof(double))
+                      ? CL1_RESULT_CHECK_TOLERANCE
+                      : CL1_RESULT_CHECK_TOLERANCE_FLOAT;
+    TestRandom rng(2718u);
+    int trial, flagged = 0;
+
+    for (trial = 0; trial < 4000; ++trial)
+    {
+        const int k = rng.next_int(1, 10);
+        const int l = rng.next_int(0, 3);
+        const int m = rng.next_int(0, 4);
+        const int n = rng.next_int(1, 5);
+        const T tol = (T)Cl1Solver<T>::solver_tol();
+
+        SolveProblem<T> p(k, l, m, n);
+        fill_badly_scaled(rng, p.A);
+        fill_badly_scaled(rng, p.b);
+        fill_badly_scaled(rng, p.C);
+        fill_badly_scaled(rng, p.d);
+        fill_badly_scaled(rng, p.E);
+        fill_badly_scaled(rng, p.f);
+
+        const cl1_result_t result = p.solve(CL1_COL_MAJOR, tol);
+        const LowLevelResult<T> low = solve_low_level(p, tol, 0);
+
+        if (p.iterations != low.iter || !bit_equal(p.x, low.x) ||
+            !bit_equal(p.res, low.res) || !bit_equal(p.error, low.error))
+        {
+            test_fail(__FILE__, __LINE__,
+                      "trial %i (k=%i l=%i m=%i n=%i): the result check "
+                      "changed an output", trial, k, l, m, n);
+            return;
+        }
+        if (low.kode != CL1_OPT_SOL_FOUND)
+        {
+            if ((int)result != low.kode)
+            {
+                test_fail(__FILE__, __LINE__,
+                          "trial %i: kode %i, but cl1_solve returned %i",
+                          trial, low.kode, (int)result);
+                return;
+            }
+            continue;
+        }
+
+        const double dev = result_deviation(p);
+        if (result == CL1_OPT_SOL_FOUND)
+        {
+            if (!(dev <= 2 * rtol))
+            {
+                test_fail(__FILE__, __LINE__,
+                          "trial %i (k=%i l=%i m=%i n=%i): accepted a result "
+                          "that deviates by %g", trial, k, l, m, n, dev);
+                return;
+            }
+        }
+        else if (result == CL1_ROUNDING_ERRORS)
+        {
+            if (!(dev > 0.5 * rtol))
+            {
+                test_fail(__FILE__, __LINE__,
+                          "trial %i (k=%i l=%i m=%i n=%i): flagged a result "
+                          "that deviates by only %g", trial, k, l, m, n, dev);
+                return;
+            }
+            ++flagged;
+        }
+        else
+        {
+            test_fail(__FILE__, __LINE__, "trial %i: unexpected result %i",
+                      trial, (int)result);
+            return;
+        }
+    }
+
+    if (sizeof(T) == sizeof(float))
+    {
+        /* about 1 in 70 of these problems ends in a broken float result */
+        REQUIRE_TRUE(flagged > 0);
+    }
+}
+
+/* A NaN in the data must not come back as an optimal solution. */
+TEST_TYPED(solve_result_check_rejects_nan)
+{
+    SolveProblem<T> p(3, 0, 0, 2);
+    const T nan = std::numeric_limits<T>::quiet_NaN();
+
+    p.A[0] = 1; p.A[1] = 1; p.A[2] = 1;   /* column-major 3 x 2 */
+    p.A[3] = 0; p.A[4] = 1; p.A[5] = 2;
+    p.b[0] = 1; p.b[1] = nan; p.b[2] = 3;
+
+    const cl1_result_t result = p.solve();
+    REQUIRE_TRUE(result != CL1_OPT_SOL_FOUND);
 }
 
 /* ------------------------------------------------------------------------ */

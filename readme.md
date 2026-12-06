@@ -243,7 +243,9 @@ so take numpy from apt there (works on 64-bit too):
   else in double precision.
 * If no optimal solution is found (infeasible constraints, rounding errors,
   iteration limit), `cl1norm.SolverError` is raised; its `result` attribute
-  holds the attempt. Inconsistent shapes or NaN/Inf raise `ValueError`.
+  holds the attempt. This includes a result that fails the check against the
+  input data (see [C environment](#c-environment)). Inconsistent shapes or
+  NaN/Inf raise `ValueError`.
 * The GIL is released while solving, so threads can solve in parallel.
 * The call overhead of the Python layer is about 4 µs (mostly the numpy input
   checks).
@@ -326,6 +328,15 @@ A row-major C array works directly:
 
 All parameters and return codes: see `cl1norm.h`.
 
+Before an optimal result is returned, it is checked against the input data:
+the residuals are recomputed from **A**, **b**, **C**, **d**, **E**, **f**
+and must agree with the reported residuals and error, and the constraints must
+hold, within a loose relative tolerance. Rounding errors that build up in the
+tableau (mostly in float) can otherwise end in a wrong **x** that is still
+reported as optimal; such a result is returned as `CL1_ROUNDING_ERRORS`
+instead. The check costs about one simplex iteration. The MATLAB, Python and
+C++ interfaces get it as well, the low level interface does not.
+
 Compile time options for `cl1norm.c`:
 
 * `CL1_NO_FLOAT` / `CL1_NO_DOUBLE`: leave out the variant not needed
@@ -336,11 +347,15 @@ Compile time options for `cl1norm.c`:
   Defaults to `printf()`, can be re-routed.
 * `CL1_FLOAT_DOUBLE_ACCUMULATOR`: the float solver sums in `double`
   internally. Off by default: no measurable gain in accuracy, but slower on FPUs without double support (Cortex-M4F: 10-36 %).
+* `CL1_NO_RESULT_CHECK`: leaves out the result check of `cl1_solve_*()`.
+  `CL1_RESULT_CHECK_TOLERANCE` (1e-5) and `CL1_RESULT_CHECK_TOLERANCE_FLOAT`
+  (1e-2) set its relative tolerance.
 
 ### Low level interface
 
 `cl1_c_double()` / `cl1_c_float()` take the packed tableau and the parameters
-in the conventions of Algorithm 552.
+in the conventions of Algorithm 552. They return what the solver ends with,
+without the result check of `cl1_solve_*()`.
 
     void cl1_c_double(int k, int l, int m, int n,
                       int klmd, int klm2d, int nklmd, int n2d, double *q,

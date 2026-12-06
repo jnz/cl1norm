@@ -72,7 +72,10 @@ r.x, r.residuals, r.error, r.iterations, r.status
   `iterations`, `status`, `success` and `message`.
 * Raises `cl1norm.SolverError` if no optimal solution is found (infeasible
   constraints, rounding errors, iteration limit); `err.result` holds the
-  attempt. Inconsistent shapes or NaN/Inf raise `ValueError`.
+  attempt. Every optimal result is checked against the input data, so a
+  solution broken by rounding errors (mostly a float32 problem) raises as
+  well instead of coming back as optimal. Inconsistent shapes or NaN/Inf
+  raise `ValueError`.
 * float32 inputs (all of them) are solved in single precision, everything
   else in double precision.
 * The GIL is released while solving.
