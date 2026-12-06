@@ -8,6 +8,8 @@ inequality constraints:
     minimize   sum(|b - A @ x|)
     subject to C @ x = d,  E @ x <= f
 
+![Outliers pull the least squares line away, the L1 fit stays](https://raw.githubusercontent.com/jnz/cl1norm/main/doc/l1_vs_l2.gif)
+
 `cl1norm.solve_linf` solves the same problem in the Chebyshev (L∞,
 minimax) sense: it minimizes `max(|b - A @ x|)` instead of the sum.
 
@@ -39,6 +41,8 @@ python3 -m venv --system-site-packages ~/venv
 ```
 
 ## Quick start
+
+![pip install cl1norm and a first fit](https://raw.githubusercontent.com/jnz/cl1norm/main/doc/python_quickstart.gif)
 
 ```python
 import numpy as np

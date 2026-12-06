@@ -10,16 +10,17 @@ with linear equality and inequality constraints:
 
     min. Σ |b - A*x|   subject to   C*x = d  and/or  E*x <= f
 
+![Outliers pull the least squares line away, the L1 fit of cl1norm stays on the data](doc/l1_vs_l2.gif)
+
 * **Probably the fastest solver for small and medium problems.** Up to a few
   thousand observations (size of *b* vector) it is 5-25 times faster than the fastest general
-  solver in the benchmark (HiGHS, ECOS, Clarabel), also for Python solvers:
+  solvers (HiGHS, ECOS, Clarabel), also for Python solvers:
   `scipy.optimize.linprog`, scikit-learn, statsmodels, CVXPY. See [benchmarks](#speed)).
-  Only from about ten thousand observations and higher other solvers are becoming faster.
-* **Ideal for embedded targets, and likely the best L1 solver there.** Plain
-  C99, no `malloc()`, a fixed memory chunk known at compile time,
-  under 4 KB of flash (float) and less than 0.5 KB of stack. On a Cortex-M4F
-  it solves a 50×5 fit in under 1 ms, see ([Embedded benchmark](#benchmark-embedded-arm-cortex-m4f)).
-* **Can also solve Chebyshev (L∞ / Linfinity) problems.**
+  From about ten thousand observations and higher other solvers are becoming faster.
+* **Ideal for embedded targets, and likely the best L1 solver there.** C99, no
+  `malloc()`, under 4 KB of flash (float) and less than 0.5 KB of stack. See
+  ([Embedded benchmark](#benchmark-embedded-arm-cortex-m4f)).
+* Can also solve **Chebyshev (L∞ / Linfinity)** problems.
 
 cl1norm is based on the extremely well done and valuable work of Barrodale
 and Roberts: it is a C implementation of their simplex method for the
@@ -30,7 +31,7 @@ cl1norm is the solver I've used for my "Simplex Kalman-Filter" in my dissertatio
 The core is C99, with a C++ (Eigen) wrapper, a Python package and a MATLAB
 interface:
 
-|                   | get it                                                                | solve                                     |
+|                   | Installation                                                          | How to solve                              |
 |-------------------|-----------------------------------------------------------------------|-------------------------------------------|
 | [Python](#python) | `pip install cl1norm`                                                 | `x = cl1norm.solve(A, b, C, d, E, f)`     |
 | [MATLAB](#matlab) | mex file from the [releases](https://github.com/jnz/cl1norm/releases) | `x = cl1norm(A, b, C, d, E, f);`          |
@@ -39,8 +40,6 @@ interface:
 
 Problem and matrix dimensions
 -----------------------------
-
-The problem from above in full notation:
 
 $$
 \min_{x} \sum_{i=1}^{k} \left| b_i - \sum_{j=1}^{n} A_{ij} x_j \right|
@@ -205,6 +204,8 @@ Python
 ------
 
     pip install cl1norm
+
+![pip install cl1norm and a first fit in the Python console](doc/python_quickstart.gif)
 
 Pre-compiled wheels (CPython 3.11 and later) exist for Linux x86_64 and
 aarch64, Raspberry Pi OS, Windows (64- and 32-bit) and macOS (Intel and Apple
