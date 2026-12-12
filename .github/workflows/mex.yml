@@ -102,12 +102,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # xvfb: example.m plots, Octave's Qt graphics need a display
+      # example.m plots: Octave's Qt graphics need a display (xvfb) and the
+      # font Octave renders axis labels with (FreeSans, a recommended package
+      # that --no-install-recommends leaves out)
       - name: Install Octave
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            octave ${{ matrix.dev }} make xvfb xauth libgl1-mesa-dri
+            octave ${{ matrix.dev }} make xvfb xauth libgl1-mesa-dri \
+            fonts-freefont-otf
           octave --version | head -n 1
 
       - name: Make the package
