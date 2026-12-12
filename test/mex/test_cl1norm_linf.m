@@ -1,6 +1,7 @@
 %TEST_CL1NORM_LINF Test of cl1norm_linf.m (Chebyshev fit with cl1norm).
-%   Expects cl1norm on the MATLAB path, adds src/ for cl1norm_linf. Stops
-%   with an error at the first check that fails (which fails the CI job).
+%   Runs in MATLAB and Octave, expects cl1norm on the path, adds src/ for
+%   cl1norm_linf. Stops with an error at the first check that fails (which
+%   fails the CI job).
 %   The expected values were cross checked with cl1norm.solve_linf (Python).
 
 addpath(fullfile(fileparts(fileparts(fileparts(mfilename('fullpath')))), 'src'));
@@ -55,14 +56,3 @@ expect_error(@() cl1norm_linf(A, b, [1 1 1], 1), 'JanZwiener:cl1norm_linf:dimens
 expect_error(@() cl1norm_linf(A, b, [], [], E, [f; f]), 'JanZwiener:cl1norm_linf:dimension');
 
 fprintf('cl1norm_linf test passed (%s)\n', which('cl1norm_linf'));
-
-function expect_error(fn, id)
-    try
-        out = fn(); %#ok<NASGU>
-    catch err
-        assert(strcmp(err.identifier, id), ...
-               'expected error %s, got %s', id, err.identifier);
-        return;
-    end
-    error('test:noError', 'expected error %s, got none', id);
-end

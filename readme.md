@@ -29,13 +29,14 @@ constrained L1 problem, published as ACM Algorithm 552 as FORTRAN code
 ([see references](#references)).
 cl1norm is the solver I've used for my "Simplex Kalman-Filter" in my dissertation ([References](#references)).
 
-The core is C99, with a C++ (Eigen) wrapper, a Python package and a MATLAB
-interface:
+The core is C99, with a C++ (Eigen) wrapper, a Python package and a
+MATLAB/Octave interface:
 
 |                   | Installation                                                          | How to solve                              |
 |-------------------|-----------------------------------------------------------------------|-------------------------------------------|
 | [Python](#python) | `pip install cl1norm`                                                 | `x = cl1norm.solve(A, b, C, d, E, f)`     |
 | [MATLAB](#matlab) | mex file from the [releases](https://github.com/jnz/cl1norm/releases) | `x = cl1norm(A, b, C, d, E, f);`          |
+| [Octave](#octave) | package from the [releases](https://github.com/jnz/cl1norm/releases)  | `x = cl1norm(A, b, C, d, E, f);`          |
 | C                 | add `src/cl1norm.c` to the build                                      | `cl1_solve_double(k, l, m, n, A, b, ...)` |
 | C++ (Eigen)       | add `src/cl1norm.c` and `src/cl1norm_eigen.cpp`                       | `cl1_double(A, b, x, &C, &d, &E, &f)`     |
 
@@ -172,8 +173,9 @@ The solver is just a `.c` core with optional wrappers:
 | `src/cl1norm_impl.inc`  | solver kernel, included by `cl1norm.c` (do not compile it separately) | everyone |
 | `src/cl1norm_eigen.h`   | C++ interface for Eigen                       | C++/Eigen      |
 | `src/cl1norm_eigen.cpp` | C++ Eigen wrapper                             | C++/Eigen      |
-| `src/cl1norm_mex.c`     | MATLAB gateway                                | MATLAB         |
-| `src/cl1norm_linf.m`    | Chebyshev (L∞) fit, calls the mex file        | MATLAB         |
+| `src/cl1norm_mex.c`     | MATLAB/Octave gateway                         | MATLAB, Octave |
+| `src/cl1norm_linf.m`    | Chebyshev (L∞) fit, calls the mex file        | MATLAB, Octave |
+| `octave/`               | Octave package (`make_pkg.sh`)                | Octave         |
 | `python/cl1norm/`       | Python package (C extension + numpy wrapper)  | Python         |
 
 MATLAB
@@ -200,6 +202,32 @@ To re-build from source, type in the MATLAB console (in the repository root):
 On Linux the following script can be useful to compile the .mex file:
 
     ./mexcompile_linux.sh
+
+Octave
+------
+
+The Octave package is attached to the
+[releases](https://github.com/jnz/cl1norm/releases). In the Octave console:
+
+    pkg install https://github.com/jnz/cl1norm/releases/latest/download/cl1norm-octave.tar.gz
+    pkg load cl1norm
+
+`pkg install` compiles the mex module with Octave's `mkoctfile`, so there is
+no binary per Octave release (the `.mexa64` file from MATLAB does not load in
+Octave). Linux distributions ship `mkoctfile` in a separate package
+(`octave-dev` or `liboctave-dev` on Debian/Ubuntu). If your Octave cannot
+install from a URL, download `cl1norm-octave.tar.gz` and run
+`pkg install cl1norm-octave.tar.gz`.
+
+`cl1norm` and `cl1norm_linf` are the same as in MATLAB, so the MATLAB examples
+below also work in Octave. CI installs the package and runs the tests and
+examples in Octave 6.4 and 8.4 on Linux.
+
+To make the package from the repository, or to build the mex module without
+a package (in the repository root):
+
+    octave/make_pkg.sh          # build/octave/cl1norm-octave.tar.gz
+    mkoctfile --mex -o cl1norm src/cl1norm_mex.c src/cl1norm.c
 
 Python
 ------
@@ -329,7 +357,7 @@ eight measurements, one of which (the 5th) is a gross outlier. The L1 fit
 ignores the outlier and finds the exact line y = 1 + 0.5·t, least squares would
 be sabotaged by the outlier.
 
-### MATLAB
+### MATLAB / Octave
 
 <!-- examples/example.m -->
 ```matlab
@@ -615,7 +643,7 @@ p(z) = 0.999456 + 1.016609 z + 0.421677 z^2 + 0.279996 z^3
 max |exp(z) - p(z)| = 5.4415e-04
 ```
 
-### MATLAB
+### MATLAB / Octave
 
 <!-- examples/linf.m -->
 ```matlab

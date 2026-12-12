@@ -1,7 +1,8 @@
 name: release
 
-# Publishes a GitHub release with the MATLAB mex binaries and
-# src/cl1norm_linf.m (the Chebyshev fit, a plain .m file). Triggered by
+# Publishes a GitHub release with the MATLAB mex binaries,
+# src/cl1norm_linf.m (the Chebyshev fit, a plain .m file) and the Octave
+# package cl1norm-octave.tar.gz (pkg install). Triggered by
 # pushing a version tag:
 #
 #   git tag v2.0.0 && git push origin v2.0.0
@@ -10,9 +11,10 @@ name: release
 # to try this workflow out. Any other tag creates a draft: review the
 # generated notes (and add what changed) on GitHub, then publish it.
 #
-# mex.yml builds the module on Linux, Windows and macOS and runs its smoke
-# test; only if all three pass, the release is created with the binaries
-# attached and release notes generated from the merged pull requests.
+# mex.yml builds the module on Linux, Windows and macOS, makes the Octave
+# package and runs the tests; only if all jobs pass, the release is created
+# with the files attached and release notes generated from the merged pull
+# requests.
 
 on:
   push:
@@ -45,12 +47,17 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           ls -l dist src/cl1norm_linf.m
+          # the Octave package takes its version from python/cl1norm/__init__.py
+          tar -xzOf dist/cl1norm-octave.tar.gz cl1norm/DESCRIPTION \
+            | grep -qx "Version: ${TAG#v}" \
+            || { echo "Octave package version does not match $TAG" >&2; exit 1; }
           flags=()
           case "$TAG" in
             *-*) flags+=(--prerelease) ;;
             *)   flags+=(--draft) ;;
           esac
-          gh release create "$TAG" dist/cl1norm.* src/cl1norm_linf.m \
+          gh release create "$TAG" dist/cl1norm.* dist/cl1norm-octave.tar.gz \
+            src/cl1norm_linf.m \
             --repo "$GITHUB_REPOSITORY" \
             --title "cl1norm $TAG" \
             --generate-notes \

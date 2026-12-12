@@ -1,7 +1,7 @@
 %TEST_CL1NORM_MEX Smoke test of the compiled cl1norm mex module.
-%   Expects cl1norm on the MATLAB path. Stops with an error at the first
-%   check that fails (which fails the CI job). The expected values were
-%   cross checked with the C library.
+%   Runs in MATLAB and Octave, expects cl1norm on the path. Stops with an
+%   error at the first check that fails (which fails the CI job). The
+%   expected values were cross checked with the C library.
 
 tol = 1e-10;
 
@@ -68,14 +68,3 @@ expect_error(@() cl1norm(A, b(1:end-1)), 'JanZwiener:cl1norm:dimension');
 expect_error(@() cl1norm(A, b, [1 1 1], 1), 'JanZwiener:cl1norm:dimension');
 
 fprintf('cl1norm mex smoke test passed (%s)\n', which('cl1norm'));
-
-function expect_error(fn, id)
-    try
-        out = fn(); %#ok<NASGU> one output, the gateway requires it
-    catch err
-        assert(strcmp(err.identifier, id), ...
-               'expected error %s, got %s', id, err.identifier);
-        return;
-    end
-    error('test:noError', 'expected error %s, got none', id);
-end

@@ -4,10 +4,12 @@ name: mex
 # in MATLAB (test/mex/test_cl1norm_mex.m), the test of src/cl1norm_linf.m
 # (test/mex/test_cl1norm_linf.m) and the MATLAB examples of the readme
 # (examples/check_example.m), and uploads the binaries as build artifacts.
+# The octave job makes the Octave package (octave/make_pkg.sh), installs it
+# with pkg in two Octave releases and runs the same tests and examples.
 # Kept apart from tests.yml because installing MATLAB takes a few minutes: it
-# runs when the solver, the mex test or the examples change, or by hand
-# (Actions > mex > Run workflow). release.yml calls it to build the binaries
-# of a release.
+# runs when the solver, the mex test, the examples or the Octave package
+# change, or by hand (Actions > mex > Run workflow). release.yml calls it to
+# build the binaries and the Octave package of a release.
 #
 # matlab-actions/setup-matlab needs no MATLAB license in public repositories.
 
@@ -18,12 +20,14 @@ on:
       - 'src/**'
       - 'test/mex/**'
       - 'examples/**'
+      - 'octave/**'
       - '.github/workflows/mex.yml'
   pull_request:
     paths:
       - 'src/**'
       - 'test/mex/**'
       - 'examples/**'
+      - 'octave/**'
       - '.github/workflows/mex.yml'
   workflow_dispatch:
   workflow_call:
@@ -78,4 +82,52 @@ jobs:
         with:
           name: cl1norm-${{ matrix.ext }}
           path: mex-out/cl1norm.${{ matrix.ext }}
+          if-no-files-found: error
+
+  octave:
+    name: octave ${{ matrix.octave }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # the Octave of the distribution, an old and a newer release
+          - os: ubuntu-22.04
+            octave: '6.4'
+            dev: liboctave-dev    # mkoctfile
+          - os: ubuntu-24.04
+            octave: '8.4'
+            dev: octave-dev
+            upload: true
+    steps:
+      - uses: actions/checkout@v4
+
+      # xvfb: example.m plots, Octave's Qt graphics need a display
+      - name: Install Octave
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            octave ${{ matrix.dev }} make xvfb xauth libgl1-mesa-dri
+          octave --version | head -n 1
+
+      - name: Make the package
+        run: octave/make_pkg.sh
+
+      # the way a user installs it: pkg compiles the mex module
+      - name: Install the package
+        run: octave-cli --eval "pkg install -verbose build/octave/cl1norm-octave.tar.gz"
+
+      - name: Run the tests and the readme examples
+        run: |
+          xvfb-run -a octave --no-gui --eval "pkg load cl1norm; \
+            disp(which('cl1norm')); \
+            addpath(fullfile(pwd, 'test', 'mex')); \
+            test_cl1norm_mex; test_cl1norm_linf; \
+            run(fullfile(pwd, 'examples', 'check_example.m'))"
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.upload
+        with:
+          name: cl1norm-octave
+          path: build/octave/cl1norm-octave.tar.gz
           if-no-files-found: error

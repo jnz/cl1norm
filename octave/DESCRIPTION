@@ -1,0 +1,14 @@
+Name: cl1norm
+Version: @VERSION@
+Date: @DATE@
+Author: Jan Zwiener
+Maintainer: Jan Zwiener
+Title: Constrained L1 and Chebyshev (L-infinity) fits
+Description: Solves the overdetermined system A*x = b in the L1 norm, i.e.
+ minimizes sum(|b - A*x|), subject to equality constraints C*x = d and
+ inequality constraints E*x <= f, with the simplex method of Barrodale and
+ Roberts (ACM Algorithm 552). cl1norm_linf minimizes the maximum residual
+ max(|b - A*x|) instead.
+License: MIT
+Categories: Optimization
+Url: https://github.com/jnz/cl1norm
