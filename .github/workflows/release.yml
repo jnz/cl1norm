@@ -47,9 +47,12 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           ls -l dist src/cl1norm.m src/cl1norm_linf.m
-          # the Octave package takes its version from python/cl1norm/__init__.py
+          # the Octave package takes its version from python/cl1norm/__init__.py;
+          # a pre-release tag v2.3.0-rc1 has the version of v2.3.0
+          version="${TAG#v}"
+          version="${version%%-*}"
           tar -xzOf dist/cl1norm-octave.tar.gz cl1norm/DESCRIPTION \
-            | grep -qx "Version: ${TAG#v}" \
+            | grep -qx "Version: $version" \
             || { echo "Octave package version does not match $TAG" >&2; exit 1; }
           flags=()
           case "$TAG" in
