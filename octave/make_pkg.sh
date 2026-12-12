@@ -39,7 +39,7 @@ cp "$root/LICENSE" "$pkg/COPYING"
 cp "$root/octave/Makefile" "$pkg/src/Makefile"
 cp "$root/src/cl1norm.h" "$root/src/cl1norm.c" "$root/src/cl1norm_impl.inc" \
    "$root/src/cl1norm_mex.c" "$pkg/src/"
-cp "$root/src/cl1norm_linf.m" "$pkg/inst/"
+cp "$root/src/cl1norm.m" "$root/src/cl1norm_linf.m" "$pkg/inst/"
 
 tar -C "$stage" -czf "$outdir/cl1norm-octave.tar.gz" cl1norm
 echo "$outdir/cl1norm-octave.tar.gz (cl1norm $version)"

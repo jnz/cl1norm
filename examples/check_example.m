@@ -3,7 +3,7 @@
 % Called by .github/workflows/mex.yml.
 
 here = fileparts(mfilename('fullpath'));
-addpath(fullfile(here, '..', 'src'));
+addpath(fullfile(here, '..', 'src'), '-end');   % src/cl1norm.m: see test_cl1norm_linf.m
 
 set(groot, 'DefaultFigureVisible', 'off');    % example.m plots
 run(fullfile(here, 'example.m'));

@@ -174,6 +174,7 @@ The solver is just a `.c` core with optional wrappers:
 | `src/cl1norm_eigen.h`   | C++ interface for Eigen                       | C++/Eigen      |
 | `src/cl1norm_eigen.cpp` | C++ Eigen wrapper                             | C++/Eigen      |
 | `src/cl1norm_mex.c`     | MATLAB/Octave gateway                         | MATLAB, Octave |
+| `src/cl1norm.m`         | help text of the mex file (`help cl1norm`)    | MATLAB, Octave |
 | `src/cl1norm_linf.m`    | Chebyshev (L∞) fit, calls the mex file        | MATLAB, Octave |
 | `octave/`               | Octave package (`make_pkg.sh`)                | Octave         |
 | `python/cl1norm/`       | Python package (C extension + numpy wrapper)  | Python         |
@@ -189,6 +190,10 @@ Pre-compiled binaries for Linux (`.mexa64`), Windows (`.mexw64`) and macOS on
 Apple silicon (`.mexmaca64`) are attached to the
 [releases](https://github.com/jnz/cl1norm/releases). Built with
 MATLAB R2023b and work with R2023b and later.
+
+Put `cl1norm.m` from the release in the same folder as the mex file: it holds
+the help text (`help cl1norm`), MATLAB runs the mex file in its place. Without
+the mex file in that folder, `cl1norm` stops with an error that says so.
 
 On macOS, a downloaded mex file is blocked by Gatekeeper until the quarantine
 flag is removed:

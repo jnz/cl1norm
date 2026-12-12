@@ -67,4 +67,7 @@ expect_error(@() cl1norm(single(A), b), 'JanZwiener:cl1norm:notReal');
 expect_error(@() cl1norm(A, b(1:end-1)), 'JanZwiener:cl1norm:dimension');
 expect_error(@() cl1norm(A, b, [1 1 1], 1), 'JanZwiener:cl1norm:dimension');
 
+% the help text of src/cl1norm.m, next to the mex file
+assert(~isempty(strfind(help('cl1norm'), 'Constrained L1 fit')), 'help text');
+
 fprintf('cl1norm mex smoke test passed (%s)\n', which('cl1norm'));

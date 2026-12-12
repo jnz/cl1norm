@@ -4,7 +4,9 @@
 %   fails the CI job).
 %   The expected values were cross checked with cl1norm.solve_linf (Python).
 
-addpath(fullfile(fileparts(fileparts(fileparts(mfilename('fullpath')))), 'src'));
+% at the end of the path: src/cl1norm.m (the help text) must not shadow the
+% mex file
+addpath(fullfile(fileparts(fileparts(fileparts(mfilename('fullpath')))), 'src'), '-end');
 
 % cubic polynomial for exp(z) on [0, 1], the example of the readme
 z = linspace(0, 1, 51)';

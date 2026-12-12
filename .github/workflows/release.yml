@@ -1,8 +1,8 @@
 name: release
 
-# Publishes a GitHub release with the MATLAB mex binaries,
-# src/cl1norm_linf.m (the Chebyshev fit, a plain .m file) and the Octave
-# package cl1norm-octave.tar.gz (pkg install). Triggered by
+# Publishes a GitHub release with the MATLAB mex binaries, src/cl1norm.m
+# (their help text), src/cl1norm_linf.m (the Chebyshev fit, a plain .m file)
+# and the Octave package cl1norm-octave.tar.gz (pkg install). Triggered by
 # pushing a version tag:
 #
 #   git tag v2.0.0 && git push origin v2.0.0
@@ -33,7 +33,7 @@ jobs:
     permissions:
       contents: write   # create the release
     steps:
-      - uses: actions/checkout@v4   # for src/cl1norm_linf.m
+      - uses: actions/checkout@v4   # for src/cl1norm.m, src/cl1norm_linf.m
 
       - uses: actions/download-artifact@v4
         with:
@@ -46,7 +46,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          ls -l dist src/cl1norm_linf.m
+          ls -l dist src/cl1norm.m src/cl1norm_linf.m
           # the Octave package takes its version from python/cl1norm/__init__.py
           tar -xzOf dist/cl1norm-octave.tar.gz cl1norm/DESCRIPTION \
             | grep -qx "Version: ${TAG#v}" \
@@ -57,7 +57,7 @@ jobs:
             *)   flags+=(--draft) ;;
           esac
           gh release create "$TAG" dist/cl1norm.* dist/cl1norm-octave.tar.gz \
-            src/cl1norm_linf.m \
+            src/cl1norm.m src/cl1norm_linf.m \
             --repo "$GITHUB_REPOSITORY" \
             --title "cl1norm $TAG" \
             --generate-notes \

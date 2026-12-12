@@ -1,6 +1,7 @@
 #!/bin/bash
 #
-# Builds build/cl1norm.mexa64 with MATLAB's mex tool.
+# Builds build/cl1norm.mexa64 with MATLAB's mex tool, next to a copy of
+# src/cl1norm.m (the help text: help cl1norm).
 #
 #   ./mexcompile_linux.sh [path/to/mex]
 #
@@ -37,3 +38,4 @@ cd build
 # explicitly (the last -std option wins).
 "$mex" ${args[@]+"${args[@]}"} CFLAGS='$CFLAGS -std=c99' -O -output cl1norm \
     ../src/cl1norm_mex.c ../src/cl1norm.c
+cp ../src/cl1norm.m .
